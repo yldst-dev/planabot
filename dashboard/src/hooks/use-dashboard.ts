@@ -9,6 +9,7 @@ export const queryKeys = {
   session: ["session"] as const,
   overview: ["overview"] as const,
   settings: ["settings"] as const,
+  openrouterModels: ["openrouter-models"] as const,
 }
 
 export function useSession() {
@@ -21,6 +22,25 @@ export function useOverview() {
 
 export function useSettings() {
   return useQuery({ queryKey: queryKeys.settings, queryFn: api.settings })
+}
+
+export function useOpenRouterModels(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.openrouterModels,
+    queryFn: () => api.openrouterModels(false),
+    enabled,
+    staleTime: 10 * 60 * 1000,
+  })
+}
+
+export function useRefreshOpenRouterModels() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.openrouterModels(true),
+    onSuccess: (data) => {
+      client.setQueryData(queryKeys.openrouterModels, data)
+    },
+  })
 }
 
 export function useLogin() {
@@ -68,6 +88,7 @@ export function useLogout() {
       clear()
       client.removeQueries({ queryKey: queryKeys.overview })
       client.removeQueries({ queryKey: queryKeys.settings })
+      client.removeQueries({ queryKey: queryKeys.openrouterModels })
       client.setQueryData(queryKeys.session, { enabled: true, configured: true, authenticated: false })
     },
   })

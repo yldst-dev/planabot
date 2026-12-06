@@ -39,7 +39,7 @@ export interface Overview {
   uptime: number
   booted_at: number
   bot_username: string | null
-  provider: "codex" | "anthropic"
+  provider: "codex" | "anthropic" | "openrouter"
   model: string
   aux_model: string | null
   planabrain_server: boolean
@@ -48,6 +48,28 @@ export interface Overview {
   state_path: string
   allowed_chats: number
   allowed_users: number
+}
+
+export interface OpenRouterReasoning {
+  supported: boolean
+  mandatory: boolean
+  default_enabled: boolean | null
+  supported_efforts: string[]
+  default_effort: string | null
+}
+
+export interface OpenRouterModel {
+  id: string
+  name: string
+  context_length: number | null
+  supports_images: boolean
+  supports_tools: boolean
+  reasoning: OpenRouterReasoning
+}
+
+export interface OpenRouterModelsResponse {
+  models: OpenRouterModel[]
+  fetched_at: number
 }
 
 export interface Session {

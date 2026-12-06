@@ -1,4 +1,12 @@
-import type { Changes, ImportResult, Overview, RecoveryCode, Session, SettingsResponse } from "@/lib/types"
+import type {
+  Changes,
+  ImportResult,
+  OpenRouterModelsResponse,
+  Overview,
+  RecoveryCode,
+  Session,
+  SettingsResponse,
+} from "@/lib/types"
 
 export class AuthError extends Error {}
 
@@ -43,6 +51,8 @@ export const api = {
   regenerateRecovery: (password: string) => request<RecoveryCode>("/api/recovery-code", "POST", { password }),
   logout: () => request<{ ok: boolean }>("/api/logout", "POST"),
   overview: (signal?: AbortSignal) => request<Overview>("/api/overview", "GET", undefined, signal),
+  openrouterModels: (refresh = false) =>
+    request<OpenRouterModelsResponse>(refresh ? "/api/openrouter/models?refresh=1" : "/api/openrouter/models"),
   settings: () => request<SettingsResponse>("/api/settings"),
   save: (changes: Changes) => request<SettingsResponse>("/api/settings", "PUT", { changes }),
   importEnv: (keys: string[]) => request<ImportResult>("/api/settings/import-env", "POST", { keys }),

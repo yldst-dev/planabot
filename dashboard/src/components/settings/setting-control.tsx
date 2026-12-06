@@ -1,6 +1,7 @@
 import { EyeIcon, EyeOffIcon, FileTextIcon, KeyRoundIcon, PencilLineIcon } from "lucide-react"
 import { useState } from "react"
 
+import { OpenRouterModelPicker } from "@/components/settings/openrouter-model-picker"
 import { PromptEditor } from "@/components/settings/prompt-editor"
 import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
@@ -8,7 +9,14 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { useOpenRouterModels, useSettings } from "@/hooks/use-dashboard"
 import { truthy } from "@/lib/format"
+import {
+  resolveEffectiveOpenRouterModel,
+  resolveEffectiveProvider,
+  resolveOpenRouterThinking,
+  STANDARD_THINKING_OPTIONS,
+} from "@/lib/openrouter"
 import type { Field } from "@/lib/types"
 import { effectiveValue, isDirty, useChanges } from "@/stores/changes"
 
@@ -21,6 +29,14 @@ export function SettingControl({ field, id, invalid }: { field: Field; id: strin
   const edit = useChanges((state) => state.edit)
   const value = effectiveValue(changes, field)
   const dirty = isDirty(changes, field.key)
+
+  if (field.key === "PLANABRAIN_OPENROUTER_MODEL" || field.key === "PLANABRAIN_OPENROUTER_AUX_MODEL") {
+    return <OpenRouterModelPicker field={field} id={id} invalid={invalid} />
+  }
+
+  if (field.key === "PLANABRAIN_CHAT_THINKING_MODE") {
+    return <ThinkingModeControl field={field} id={id} invalid={invalid} />
+  }
 
   switch (field.kind) {
     case "bool": {
@@ -80,6 +96,81 @@ export function SettingControl({ field, id, invalid }: { field: Field; id: strin
       )
     }
   }
+}
+
+function ThinkingModeControl({ field, id, invalid }: { field: Field; id: string; invalid?: boolean }) {
+  const settings = useSettings()
+  const changes = useChanges((state) => state.changes)
+  const edit = useChanges((state) => state.edit)
+  const fields = settings.data?.fields ?? []
+  const provider = resolveEffectiveProvider(fields, changes)
+  const openrouter = provider === "openrouter"
+  const modelsQuery = useOpenRouterModels(openrouter)
+  const value = effectiveValue(changes, field)?.trim() ?? ""
+
+  const selectedModelId = openrouter ? resolveEffectiveOpenRouterModel(fields, changes) : ""
+  const selectedModel = openrouter
+    ? modelsQuery.data?.models.find((model) => model.id === selectedModelId)
+    : undefined
+  const profile = openrouter ? resolveOpenRouterThinking(selectedModel) : null
+
+  const baseOptions = openrouter ? (profile?.options ?? field.options) : STANDARD_THINKING_OPTIONS
+  const unsupportedCurrent = Boolean(openrouter && value && !baseOptions.includes(value))
+  const options = value && !baseOptions.includes(value) ? [value, ...baseOptions] : baseOptions
+  const disabled = Boolean(openrouter && profile?.disabled && (!value || value === "default"))
+
+  const optionLabel = (option: string) => {
+    if (option === "default" && profile?.defaultEffort) {
+      return `default (모델 기본: ${profile.defaultEffort})`
+    }
+    if (unsupportedCurrent && option === value) {
+      return `${option} (선택한 모델 미지원)`
+    }
+    return option
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Select
+        value={value || UNSET}
+        disabled={disabled}
+        onValueChange={(next) => edit(field, next === UNSET ? "" : next)}
+      >
+        <SelectTrigger id={id} className="w-full" aria-invalid={invalid || undefined}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper">
+          <SelectItem value={UNSET}>
+            <span className="text-muted-foreground">
+              {profile?.defaultEffort ? `지정 안 함 (모델 기본: ${profile.defaultEffort})` : "지정 안 함"}
+            </span>
+          </SelectItem>
+          {options.map((option) => (
+            <SelectItem key={option} value={option}>
+              {optionLabel(option)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+
+      {openrouter ? (
+        modelsQuery.isPending ? (
+          <p className="text-xs text-muted-foreground">선택한 OpenRouter 모델의 effort 정보를 불러오는 중입니다.</p>
+        ) : modelsQuery.isError ? (
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>모델 effort 정보를 불러오지 못해 전체 목록을 표시합니다.</span>
+            <Button type="button" variant="link" size="sm" onClick={() => void modelsQuery.refetch()}>
+              다시 시도
+            </Button>
+          </div>
+        ) : profile?.note ? (
+          <p className="text-xs text-muted-foreground">{profile.note}</p>
+        ) : (
+          <p className="text-xs text-muted-foreground">목록에 없는 모델이라 전체 effort 단계를 표시합니다.</p>
+        )
+      ) : null}
+    </div>
+  )
 }
 
 function SecretControl({ field, id, invalid }: { field: Field; id: string; invalid?: boolean }) {

@@ -62,9 +62,10 @@ export function SettingRow({
             <Badge className="border-transparent bg-warning/12 text-warning">재시작 대기</Badge>
           ) : null}
         </div>
-        <code className="truncate font-mono text-[11.5px] text-muted-foreground/80" title={field.key}>
-          {groupLabel ? `${groupLabel} · ${field.key}` : field.key}
-        </code>
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" title={field.key}>
+          {groupLabel ? <span className="shrink-0">{groupLabel}</span> : null}
+          <span className="truncate">{field.key}</span>
+        </div>
         {field.help ? (
           <FieldDescription className="truncate text-xs" title={field.help}>
             {field.help}

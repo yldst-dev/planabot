@@ -66,7 +66,7 @@ export function OverviewPage() {
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 px-4 py-5 md:px-8">
       <div>
-        <h1 className="text-lg font-semibold tracking-tight">개요</h1>
+        <h1 className="text-lg font-semibold">개요</h1>
         <p className="text-sm text-muted-foreground">실행 중인 봇의 상태와 설정 구성을 한눈에 봅니다.</p>
       </div>
 
@@ -77,7 +77,13 @@ export function OverviewPage() {
           icon={BrainCircuitIcon}
           label="주 모델"
           value={o.model}
-          sub={o.provider === "anthropic" ? "Claude API" : "codex 게이트웨이"}
+          sub={
+            o.provider === "anthropic"
+              ? "Claude API"
+              : o.provider === "openrouter"
+                ? "OpenRouter"
+                : "codex 게이트웨이"
+          }
         />
         <Stat icon={GitForkIcon} label="보조 모델" value={o.aux_model ?? "주 모델과 같음"} sub="검색어, 전달문, 기억 작성" />
         <Stat
@@ -89,7 +95,7 @@ export function OverviewPage() {
               {o.planabrain_server ? "응답 중" : "대기 중"}
             </span>
           }
-          sub={`허용 채팅 ${o.allowed_chats} · 사용자 ${o.allowed_users}`}
+          sub={`허용 채팅 ${o.allowed_chats}, 사용자 ${o.allowed_users}`}
         />
       </dl>
 
@@ -139,7 +145,7 @@ export function OverviewPage() {
                       </ItemMedia>
                       <ItemContent className="min-w-0">
                         <ItemTitle className="w-full truncate">{field?.label ?? key}</ItemTitle>
-                        <code className="truncate font-mono text-[11.5px] text-muted-foreground">{key}</code>
+                        <span className="truncate text-xs text-muted-foreground">{key}</span>
                       </ItemContent>
                       <ItemActions className="text-xs text-muted-foreground">{group?.label}</ItemActions>
                     </Link>
@@ -151,7 +157,7 @@ export function OverviewPage() {
           <p className="flex items-start gap-2 text-xs text-muted-foreground">
             <HardDriveIcon className="mt-0.5 size-3.5 shrink-0" />
             <span className="min-w-0 break-all">
-              저장한 값은 <code className="font-mono">{o.state_path}</code>에 남고, 재시작할 때 env보다 먼저 적용됩니다.
+              저장한 값은 <span>{o.state_path}</span>에 남고, 재시작할 때 env보다 먼저 적용됩니다.
             </span>
           </p>
         </section>
@@ -171,10 +177,8 @@ export function OverviewPage() {
                 >
                   <GroupIcon id={group.id} className="size-4 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate">{group.label}</span>
-                  {mine > 0 ? (
-                    <Badge className="border-transparent bg-primary/12 text-primary tabular-nums">대시보드 {mine}</Badge>
-                  ) : null}
-                  <span className="text-xs text-muted-foreground tabular-nums">
+                  {mine > 0 ? <Badge variant="secondary">대시보드 {mine}</Badge> : null}
+                  <span className="text-xs text-muted-foreground">
                     {set}/{inGroup.length}
                   </span>
                   <ArrowUpRightIcon className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
@@ -195,7 +199,7 @@ function Stat({ icon: Icon, label, value, sub }: { icon: LucideIcon; label: stri
         <Icon className="size-3.5" />
         {label}
       </dt>
-      <dd className="truncate text-lg font-semibold tracking-tight">{value}</dd>
+      <dd className="truncate text-lg font-semibold">{value}</dd>
       <dd className="truncate text-xs text-muted-foreground">{sub}</dd>
     </div>
   )
@@ -206,7 +210,7 @@ function SectionTitle({ title, count, hint, tone }: { title: string; count?: num
     <div className="flex items-center justify-between border-b pb-2">
       <h2 className="text-sm font-medium text-muted-foreground">{title}</h2>
       {count ? (
-        <Badge className={cn("tabular-nums", tone === "warning" && "border-transparent bg-warning/12 text-warning")}>{count}개</Badge>
+        <Badge variant={tone === "warning" ? "outline" : "secondary"}>{count}개</Badge>
       ) : hint ? (
         <span className="text-xs text-muted-foreground">{hint}</span>
       ) : null}
