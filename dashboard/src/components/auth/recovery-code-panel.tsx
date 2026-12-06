@@ -7,7 +7,7 @@ export function RecoveryCodePanel({ code }: { code: string }) {
         <span className="text-xs font-medium text-muted-foreground">복구 코드</span>
         <CopyButton value={code} />
       </div>
-      <code className="select-all text-center font-mono text-lg font-medium tracking-wider break-all">{code}</code>
+      <div className="select-all text-center text-lg font-semibold break-all">{code}</div>
     </div>
   )
 }

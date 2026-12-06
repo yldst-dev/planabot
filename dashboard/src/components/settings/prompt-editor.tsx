@@ -75,9 +75,9 @@ function EditorBody({ field, initial, onDone }: { field: Field; initial: string;
       <DialogHeader className="border-b p-5">
         <DialogTitle>{field.label}</DialogTitle>
         <DialogDescription className="flex items-center gap-2">
-          <span className="font-mono text-xs">{field.key}</span>
-          <Badge variant={over ? "destructive" : "outline"} className="tabular-nums">
-            {bytes.toLocaleString()} / {MAX_BYTES.toLocaleString()}바이트
+          <span className="text-xs">{field.key}</span>
+          <Badge variant={over ? "destructive" : "outline"}>
+            {bytes.toLocaleString()}/{MAX_BYTES.toLocaleString()}바이트
           </Badge>
         </DialogDescription>
       </DialogHeader>

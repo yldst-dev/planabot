@@ -74,7 +74,7 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
                   <HaloMark />
                 </span>
                 <span className="flex min-w-0 flex-col leading-tight group-data-[collapsible=icon]:hidden">
-                  <span className="font-semibold tracking-tight">planabot</span>
+                  <span className="font-semibold">planabot</span>
                   <span className="text-xs text-muted-foreground">
                     {overview.data ? `v${overview.data.version}` : "설정"}
                   </span>
@@ -144,7 +144,7 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
                               aria-label={dirty ? "저장하지 않은 변경" : "재시작 대기"}
                             />
                           ) : null}
-                          {overrides > 0 ? <span className="tabular-nums">{overrides}</span> : null}
+                          {overrides > 0 ? <span>{overrides}</span> : null}
                         </SidebarMenuBadge>
                       ) : null}
                     </SidebarMenuItem>

@@ -34,7 +34,7 @@ function AuthShell({ title, description, children }: { title: string; descriptio
         <div className="flex flex-col gap-3">
           <HaloMark className="size-8 border-[3px]" />
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+            <h1 className="text-xl font-semibold">{title}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{description}</p>
           </div>
         </div>
@@ -92,7 +92,7 @@ function SetupForm() {
         <FieldGroup className="gap-5">
           <Field data-invalid={setup.isError || undefined}>
             <FieldLabel htmlFor="setup-code">설정 코드</FieldLabel>
-            <InputGroup className="h-10">
+            <InputGroup className="h-11">
               <InputGroupAddon>
                 <TerminalIcon />
               </InputGroupAddon>
@@ -103,7 +103,7 @@ function SetupForm() {
                 autoComplete="one-time-code"
                 spellCheck={false}
                 placeholder="XXXX-XXXX-XXXX"
-                className="font-mono tracking-wider uppercase"
+                className="uppercase"
                 onChange={(event) => clearing(setCode)(event.target.value)}
               />
             </InputGroup>
@@ -111,7 +111,7 @@ function SetupForm() {
               <FieldError>{setup.error.message}</FieldError>
             ) : (
               <FieldDescription>
-                봇 로그에 찍힌 코드입니다. <code className="font-mono text-xs">docker logs planabot</code>에서
+                봇 로그에 찍힌 코드입니다. <span className="rounded bg-muted px-1.5 py-0.5 text-xs">docker logs planabot</span>에서
                 "설정 코드"를 찾으십시오.
               </FieldDescription>
             )}
@@ -201,7 +201,7 @@ function RecoverForm({ onBack }: { onBack: () => void }) {
         <FieldGroup className="gap-5">
           <Field data-invalid={recover.isError || undefined}>
             <FieldLabel htmlFor="recovery-code">복구 코드</FieldLabel>
-            <InputGroup className="h-10">
+            <InputGroup className="h-11">
               <InputGroupAddon>
                 <KeyRoundIcon />
               </InputGroupAddon>
@@ -212,7 +212,7 @@ function RecoverForm({ onBack }: { onBack: () => void }) {
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"
-                className="font-mono tracking-wider uppercase"
+                className="uppercase"
                 onChange={(event) => clearing(setCode)(event.target.value)}
               />
             </InputGroup>
@@ -250,9 +250,9 @@ function RecoverForm({ onBack }: { onBack: () => void }) {
           설정하십시오.
         </p>
         <div className="flex items-center gap-2">
-          <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1.5 font-mono text-xs" title={RESET_COMMAND}>
+          <span className="min-w-0 flex-1 truncate rounded-md bg-muted px-2.5 py-1.5 text-xs" title={RESET_COMMAND}>
             {RESET_COMMAND}
-          </code>
+          </span>
           <CopyButton value={RESET_COMMAND} />
         </div>
       </div>

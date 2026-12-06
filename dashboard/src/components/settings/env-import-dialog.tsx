@@ -60,7 +60,7 @@ function ImportForm({ groups, fields, onDone }: { groups: Group[]; fields: Setti
         const skipped = data.skipped
         if (skipped.length > 0) {
           toast.warning(`${skipped.length}개는 가져오지 않았습니다.`, {
-            description: skipped.map((item) => `${item.key}: ${item.message}`).join(" · "),
+            description: skipped.map((item) => `${item.key}: ${item.message}`).join(", "),
           })
         }
         onDone()
@@ -102,7 +102,7 @@ function ImportForm({ groups, fields, onDone }: { groups: Group[]; fields: Setti
                     <FieldLabel htmlFor={`import-${field.key}`}>{field.label}</FieldLabel>
                     <FieldDescription>
                       <span className="block truncate" title={field.key}>
-                        <code className="font-mono">{field.key}</code> {preview(field)}
+                        <span className="font-medium text-foreground">{field.key}</span> {preview(field)}
                       </span>
                     </FieldDescription>
                   </FieldContent>

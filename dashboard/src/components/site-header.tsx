@@ -94,7 +94,7 @@ export function SiteHeader() {
       </Breadcrumb>
       {count > 0 ? (
         <div className="flex items-center gap-2">
-          <span className="hidden text-sm text-muted-foreground tabular-nums sm:inline">변경 {count}개</span>
+          <span className="hidden text-sm text-muted-foreground sm:inline">변경 {count}개</span>
           <Button variant="ghost" size="sm" onClick={() => clear()}>
             <Undo2Icon />
             되돌리기

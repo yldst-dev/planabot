@@ -2,14 +2,12 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
-@import "@fontsource-variable/geist-mono";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: 'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
-    --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
     --color-warning: var(--warning);
     --color-warning-foreground: var(--warning-foreground);
     --color-success: var(--success);
@@ -110,8 +108,8 @@
     --warning: oklch(0.8 0.13 78);
     --warning-foreground: oklch(0.22 0.04 70);
     --success: oklch(0.75 0.13 155);
-    --border: oklch(1 0 0 / 8%);
-    --input: oklch(1 0 0 / 13%);
+    --border: oklch(1 0 0/8%);
+    --input: oklch(1 0 0/13%);
     --ring: oklch(0.79 0.1 226);
     --chart-1: oklch(0.79 0.1 226);
     --chart-2: oklch(0.8 0.13 78);
@@ -124,22 +122,30 @@
     --sidebar-primary-foreground: oklch(0.2 0.03 235);
     --sidebar-accent: oklch(0.24 0.006 255);
     --sidebar-accent-foreground: oklch(0.96 0.003 255);
-    --sidebar-border: oklch(1 0 0 / 7%);
+    --sidebar-border: oklch(1 0 0/7%);
     --sidebar-ring: oklch(0.79 0.1 226);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
     @apply bg-background text-foreground;
-    }
+    font-variant-numeric: proportional-nums;
+    font-feature-settings: "pnum" on, "kern" on, "ss06" on;
+    word-break: keep-all;
+  }
+  h1, h2, h3 {
+    letter-spacing: -0.025em;
+  }
+  .metric-figure {
+    letter-spacing: -0.035em;
+  }
   button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;
-    }
+  }
   html {
     @apply font-sans antialiased;
-    font-feature-settings: "ss06";
-    }
+  }
 }

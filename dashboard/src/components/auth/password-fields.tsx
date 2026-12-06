@@ -19,7 +19,7 @@ interface PasswordInputProps {
 export function PasswordInput({ id, value, onChange, placeholder, autoComplete, autoFocus, invalid }: PasswordInputProps) {
   const [visible, setVisible] = useState(false)
   return (
-    <InputGroup className="h-10">
+    <InputGroup className="h-11">
       <InputGroupAddon>
         <LockKeyholeIcon />
       </InputGroupAddon>
@@ -76,7 +76,7 @@ export function NewPasswordFields({ password, confirm, onPassword, onConfirm, au
               <span
                 key={step}
                 className={cn(
-                  "h-1 rounded-full bg-muted transition-colors",
+                  "h-1 rounded-sm bg-muted transition-colors",
                   strength >= step && (strength <= 1 ? "bg-destructive" : strength === 2 ? "bg-warning" : "bg-success"),
                 )}
               />

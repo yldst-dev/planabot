@@ -78,7 +78,7 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
                 >
                   <GroupIcon id={field.group} />
                   <span className="truncate">{field.label}</span>
-                  <span className="truncate font-mono text-xs text-muted-foreground">{field.key}</span>
+                  <span className="truncate text-xs text-muted-foreground">{field.key}</span>
                 </CommandItem>
               )
             })}
