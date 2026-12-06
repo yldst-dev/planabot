@@ -4,6 +4,7 @@ import { sanitizeAssistantOutput } from "../chat/sanitizeOutput.js";
 import { normalizeContinuationArtifacts, mergeContinuationContent, shouldContinueChat } from "./continuation.js";
 import { invokeAnthropicChat } from "./providers/anthropic.js";
 import { invokeCodexChat } from "./providers/codex.js";
+import { invokeOpenRouterChat } from "./providers/openrouter.js";
 import { ExecutionLimitError, measureStage } from "../runtime/execution.js";
 import { mergeWebCitations } from "./evidence.js";
 
@@ -41,7 +42,9 @@ export async function invokeChatWithMetadata(
 
   const provider = params.settings.aiProvider;
   const providerInvoke: (settings: ChatInvocationParams["settings"], messages: ChatMessage[], toolMode?: ToolMode, webSearch?: boolean) => Promise<ChatInvocationResult> =
-    provider === "anthropic" ? invokeAnthropicChat : invokeCodexChat;
+    provider === "anthropic" ? invokeAnthropicChat
+      : provider === "openrouter" ? invokeOpenRouterChat
+        : invokeCodexChat;
   let webSearch = params.webSearch === true;
   const invoke = (messages: ChatMessage[], toolMode?: ToolMode): Promise<ChatInvocationResult> =>
     measureStage(`provider:${provider}`, () => providerInvoke(params.settings, messages, toolMode, webSearch));

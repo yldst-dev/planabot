@@ -45,7 +45,9 @@ export function loadDecisionEvaluator(
   }
   const ready = settings.aiProvider === "anthropic"
     ? Boolean(settings.anthropicApiKey)
-    : Boolean(settings.codexApiKey && settings.codexBaseUrl);
+    : settings.aiProvider === "openrouter"
+      ? Boolean(settings.openrouterApiKey && settings.openrouterBaseUrl)
+      : Boolean(settings.codexApiKey && settings.codexBaseUrl);
   if (!ready) {
     return undefined;
   }

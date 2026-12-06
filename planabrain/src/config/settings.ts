@@ -7,6 +7,8 @@ export type Settings = {
   codexBaseUrl: string;
   codexFast: boolean;
   codexImageDetail?: CodexImageDetail;
+  openrouterApiKey: string;
+  openrouterBaseUrl: string;
   ollamaApiKeys: string[];
   ollamaSearchHost?: string;
   ollamaWebSearchEnabled: boolean;
@@ -20,7 +22,7 @@ export type Settings = {
   chatModel: string;
   deliveryMaxOutputTokens?: number;
   deliveryRewriteEnabled: boolean;
-  chatThinkingMode: "default" | "off" | "minimal" | "low" | "medium" | "high";
+  chatThinkingMode: "default" | "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   systemPrompt: string;
   personaProfile: "live" | "original";
   intimacyEnabled: boolean;
@@ -34,11 +36,13 @@ export const CODEX_IMAGE_DETAILS = ["low", "high", "auto"] as const;
 
 export type CodexImageDetail = (typeof CODEX_IMAGE_DETAILS)[number];
 
-export type AiProvider = "codex" | "anthropic";
+export type AiProvider = "codex" | "anthropic" | "openrouter";
 
 export const DEFAULT_CODEX_MODEL = "gpt-6-astra";
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
 export const DEFAULT_ANTHROPIC_AUX_MODEL = "claude-haiku-5-5";
+export const DEFAULT_OPENROUTER_MODEL = "anthropic/claude-sonnet-4.6";
+export const DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
 const PROVIDER_ALIASES = new Map<string, AiProvider>([
   ["codex", "codex"],
@@ -46,17 +50,26 @@ const PROVIDER_ALIASES = new Map<string, AiProvider>([
   ["codex_gateway", "codex"],
   ["anthropic", "anthropic"],
   ["claude", "anthropic"],
+  ["openrouter", "openrouter"],
+  ["open-router", "openrouter"],
+  ["open_router", "openrouter"],
 ]);
 
 export function loadSettings(): Settings {
   const aiProvider = resolveAiProvider();
   const anthropic = aiProvider === "anthropic";
+  const openrouter = aiProvider === "openrouter";
+  const codex = aiProvider === "codex";
   const anthropicApiKey = readOptionalEnv("ANTHROPIC_API_KEY") ?? "";
   const codexApiKey = readOptionalEnv("CODEX_GATEWAY_API_KEY") ?? "";
+  const openrouterApiKey = readOptionalEnv("OPENROUTER_API_KEY") ?? "";
   if (anthropic && !anthropicApiKey) {
     throw new Error("ANTHROPIC_API_KEY is required when PLANABRAIN_AI_PROVIDER=anthropic");
   }
-  if (!anthropic && !codexApiKey) {
+  if (openrouter && !openrouterApiKey) {
+    throw new Error("OPENROUTER_API_KEY is required when PLANABRAIN_AI_PROVIDER=openrouter");
+  }
+  if (codex && !codexApiKey) {
     throw new Error("CODEX_GATEWAY_API_KEY is required");
   }
   const ollamaApiKeys = resolveOllamaApiKeys();
@@ -69,12 +82,21 @@ export function loadSettings(): Settings {
     aiProvider,
     anthropicApiKey,
     codexApiKey,
-    codexBaseUrl: anthropic ? "" : normalizeGatewayBaseUrl(
-      readOptionalEnv("PLANABRAIN_CODEX_BASE_URL") ?? readOptionalEnv("CODEX_GATEWAY_BASE_URL"),
-      "PLANABRAIN_CODEX_BASE_URL",
-    ),
+    codexBaseUrl: codex
+      ? normalizeGatewayBaseUrl(
+        readOptionalEnv("PLANABRAIN_CODEX_BASE_URL") ?? readOptionalEnv("CODEX_GATEWAY_BASE_URL"),
+        "PLANABRAIN_CODEX_BASE_URL",
+      )
+      : "",
     codexFast: parseBooleanEnv("PLANABRAIN_CODEX_FAST", false),
     codexImageDetail: parseImageDetailEnv("PLANABRAIN_CODEX_IMAGE_DETAIL"),
+    openrouterApiKey,
+    openrouterBaseUrl: openrouter
+      ? normalizeGatewayBaseUrl(
+        readOptionalEnv("PLANABRAIN_OPENROUTER_BASE_URL") ?? DEFAULT_OPENROUTER_BASE_URL,
+        "PLANABRAIN_OPENROUTER_BASE_URL",
+      )
+      : "",
     ollamaApiKeys,
     ollamaSearchHost: ollamaApiKeys.length > 0 ? resolveOllamaSearchHost() : undefined,
     ollamaWebSearchEnabled,
@@ -87,7 +109,9 @@ export function loadSettings(): Settings {
     webFetchMaxTotalChars: parseBoundedPositiveIntEnv("PLANABRAIN_WEB_FETCH_MAX_TOTAL_CHARS", 18000, 500, 100000, webFetchEnabled),
     chatModel: anthropic
       ? readOptionalEnv("PLANABRAIN_ANTHROPIC_MODEL") ?? DEFAULT_ANTHROPIC_MODEL
-      : readOptionalEnv("PLANABRAIN_CODEX_MODEL") ?? DEFAULT_CODEX_MODEL,
+      : openrouter
+        ? readOptionalEnv("PLANABRAIN_OPENROUTER_MODEL") ?? DEFAULT_OPENROUTER_MODEL
+        : readOptionalEnv("PLANABRAIN_CODEX_MODEL") ?? DEFAULT_CODEX_MODEL,
     deliveryMaxOutputTokens: parseOptionalPositiveIntEnv("PLANABRAIN_DELIVERY_MAX_OUTPUT_TOKENS", 1024, deliveryRewriteEnabled),
     deliveryRewriteEnabled,
     chatThinkingMode: parseThinkingModeEnv("PLANABRAIN_CHAT_THINKING_MODE"),
@@ -96,10 +120,12 @@ export function loadSettings(): Settings {
     intimacyEnabled: parseBooleanEnv("PLANABRAIN_INTIMACY_ENABLED", true),
     continuousChat: parseBooleanEnv("PLANABRAIN_CONTINUOUS_CHAT", false),
     searchQueryRewriteEnabled: parseBooleanEnv("PLANABRAIN_SEARCH_QUERY_REWRITE", true),
-    intimacyFallbackModel: anthropic ? undefined : readOptionalEnv("PLANABRAIN_INTIMACY_FALLBACK_MODEL"),
+    intimacyFallbackModel: codex ? readOptionalEnv("PLANABRAIN_INTIMACY_FALLBACK_MODEL") : undefined,
     auxModel: anthropic
       ? readOptionalEnv("PLANABRAIN_ANTHROPIC_AUX_MODEL") ?? DEFAULT_ANTHROPIC_AUX_MODEL
-      : readOptionalEnv("PLANABRAIN_AUX_MODEL"),
+      : openrouter
+        ? readOptionalEnv("PLANABRAIN_OPENROUTER_AUX_MODEL")
+        : readOptionalEnv("PLANABRAIN_AUX_MODEL"),
   };
 }
 
@@ -110,7 +136,7 @@ function resolveAiProvider(): AiProvider {
   }
   const provider = PROVIDER_ALIASES.get(raw);
   if (!provider) {
-    throw new Error("PLANABRAIN_AI_PROVIDER must be one of: codex, anthropic");
+    throw new Error("PLANABRAIN_AI_PROVIDER must be one of: codex, anthropic, openrouter");
   }
   return provider;
 }
@@ -218,10 +244,17 @@ function parseThinkingModeEnv(key: string): Settings["chatThinkingMode"] {
   if (normalized === "off" || normalized === "none") {
     return "off";
   }
-  if (normalized === "minimal" || normalized === "low" || normalized === "medium" || normalized === "high") {
+  if (
+    normalized === "minimal" ||
+    normalized === "low" ||
+    normalized === "medium" ||
+    normalized === "high" ||
+    normalized === "xhigh" ||
+    normalized === "max"
+  ) {
     return normalized;
   }
-  throw new Error(`${key} must be one of: default, off, minimal, low, medium, high`);
+  throw new Error(`${key} must be one of: default, off, minimal, low, medium, high, xhigh, max`);
 }
 
 function splitEnvList(raw: string | undefined): string[] {

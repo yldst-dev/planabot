@@ -101,7 +101,9 @@ function toResponsesContent(message: ChatMessage, detail: Settings["codexImageDe
 
 export function resolveReasoningEffort(mode: Settings["chatThinkingMode"]): string | undefined {
   if (mode === "default") return undefined;
-  return mode === "off" || mode === "minimal" ? "low" : mode;
+  if (mode === "off" || mode === "minimal") return "low";
+  if (mode === "xhigh" || mode === "max") return "high";
+  return mode;
 }
 
 export async function readCodexStream(response: Response, acceptToolCalls = false): Promise<ChatInvocationResult> {

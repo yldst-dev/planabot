@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { DEFAULT_ANTHROPIC_AUX_MODEL, DEFAULT_ANTHROPIC_MODEL, DEFAULT_CODEX_MODEL, loadSettings, normalizeGatewayBaseUrl } from "./settings.js";
+import {
+  DEFAULT_ANTHROPIC_AUX_MODEL,
+  DEFAULT_ANTHROPIC_MODEL,
+  DEFAULT_CODEX_MODEL,
+  DEFAULT_OPENROUTER_BASE_URL,
+  DEFAULT_OPENROUTER_MODEL,
+  loadSettings,
+  normalizeGatewayBaseUrl,
+} from "./settings.js";
 
 function withEnv<T>(env: Record<string, string>, run: () => T): T {
   const saved = { ...process.env };
   for (const key of Object.keys(process.env)) {
-    if (key.startsWith("PLANABRAIN_") || key.startsWith("CODEX_") || key.startsWith("OLLAMA_") || key.startsWith("ANTHROPIC_")) {
+    if (
+      key.startsWith("PLANABRAIN_") ||
+      key.startsWith("CODEX_") ||
+      key.startsWith("OLLAMA_") ||
+      key.startsWith("ANTHROPIC_") ||
+      key.startsWith("OPENROUTER_")
+    ) {
       delete process.env[key];
     }
   }
@@ -42,13 +56,43 @@ test("codex requires a key and a gateway URL, accepting the handoff variable nam
   assert.equal(settings.codexBaseUrl, "http://gateway:8080/v1");
 });
 
-test("the provider variable picks codex or anthropic and ignores the old aux provider keys", () => {
+test("the provider variable picks codex, anthropic, or openrouter and ignores the old aux provider keys", () => {
   for (const alias of ["codex", "Codex-Gateway", "codex_gateway"]) {
     assert.equal(withEnv({ ...CODEX_ENV, PLANABRAIN_AI_PROVIDER: alias }, loadSettings).aiProvider, "codex");
   }
-  assert.throws(() => withEnv({ ...CODEX_ENV, PLANABRAIN_AI_PROVIDER: "openrouter" }, loadSettings), /PLANABRAIN_AI_PROVIDER/);
+  for (const alias of ["openrouter", "Open-Router", "open_router"]) {
+    assert.equal(withEnv({ OPENROUTER_API_KEY: "sk-or-test", PLANABRAIN_AI_PROVIDER: alias }, loadSettings).aiProvider, "openrouter");
+  }
   assert.throws(() => withEnv({ ...CODEX_ENV, PLANABRAIN_AI_PROVIDER: "constructor" }, loadSettings), /PLANABRAIN_AI_PROVIDER/);
   assert.equal(withEnv({ ...CODEX_ENV, PLANABRAIN_AUX_PROVIDER: "openrouter" }, loadSettings).aiProvider, "codex");
+});
+
+test("openrouter needs only its own key and uses OpenRouter defaults", () => {
+  const env = {
+    PLANABRAIN_AI_PROVIDER: "openrouter",
+    OPENROUTER_API_KEY: "sk-or-test",
+    PLANABRAIN_CODEX_MODEL: "gpt-6-luna",
+    PLANABRAIN_AUX_MODEL: "gpt-5.6-sol",
+    PLANABRAIN_INTIMACY_FALLBACK_MODEL: "gpt-5.5",
+  };
+  const settings = withEnv(env, loadSettings);
+  assert.equal(settings.aiProvider, "openrouter");
+  assert.equal(settings.openrouterApiKey, "sk-or-test");
+  assert.equal(settings.openrouterBaseUrl, DEFAULT_OPENROUTER_BASE_URL);
+  assert.equal(settings.codexBaseUrl, "");
+  assert.equal(settings.chatModel, DEFAULT_OPENROUTER_MODEL);
+  assert.equal(settings.auxModel, undefined);
+  assert.equal(settings.intimacyFallbackModel, undefined);
+  const custom = withEnv({
+    ...env,
+    PLANABRAIN_OPENROUTER_BASE_URL: "https://proxy.example/openrouter/",
+    PLANABRAIN_OPENROUTER_MODEL: "openai/gpt-5.4",
+    PLANABRAIN_OPENROUTER_AUX_MODEL: "openai/gpt-5.4-mini",
+  }, loadSettings);
+  assert.equal(custom.openrouterBaseUrl, "https://proxy.example/openrouter");
+  assert.equal(custom.chatModel, "openai/gpt-5.4");
+  assert.equal(custom.auxModel, "openai/gpt-5.4-mini");
+  assert.throws(() => withEnv({ ...env, OPENROUTER_API_KEY: " ", ...CODEX_ENV }, loadSettings), /OPENROUTER_API_KEY/);
 });
 
 test("anthropic needs only its own key and uses Claude model defaults", () => {
@@ -114,6 +158,8 @@ test("thinking mode accepts known levels and rejects others", () => {
   assert.equal(withEnv(CODEX_ENV, loadSettings).chatThinkingMode, "default");
   assert.equal(withEnv({ ...CODEX_ENV, PLANABRAIN_CHAT_THINKING_MODE: "none" }, loadSettings).chatThinkingMode, "off");
   assert.equal(withEnv({ ...CODEX_ENV, PLANABRAIN_CHAT_THINKING_MODE: "minimal" }, loadSettings).chatThinkingMode, "minimal");
+  assert.equal(withEnv({ ...CODEX_ENV, PLANABRAIN_CHAT_THINKING_MODE: "xhigh" }, loadSettings).chatThinkingMode, "xhigh");
+  assert.equal(withEnv({ ...CODEX_ENV, PLANABRAIN_CHAT_THINKING_MODE: "max" }, loadSettings).chatThinkingMode, "max");
   assert.throws(() => withEnv({ ...CODEX_ENV, PLANABRAIN_CHAT_THINKING_MODE: "ultra" }, loadSettings), /PLANABRAIN_CHAT_THINKING_MODE/);
 });
 

@@ -162,6 +162,8 @@ test("codex takes over decisions when jev is not configured", () => {
   assert.equal(loadDecisionEvaluator({}, () => testSettings({ codexApiKey: "" })), undefined);
   assert.equal(loadDecisionEvaluator({}, () => testSettings({ aiProvider: "anthropic", anthropicApiKey: "sk-ant-test", codexApiKey: "" }))?.name, "anthropic");
   assert.equal(loadDecisionEvaluator({}, () => testSettings({ aiProvider: "anthropic", anthropicApiKey: "" })), undefined);
+  assert.equal(loadDecisionEvaluator({}, () => testSettings({ aiProvider: "openrouter", openrouterApiKey: "sk-or-test", openrouterBaseUrl: "https://openrouter.ai/api/v1", codexApiKey: "" }))?.name, "openrouter");
+  assert.equal(loadDecisionEvaluator({}, () => testSettings({ aiProvider: "openrouter", openrouterApiKey: "", openrouterBaseUrl: "https://openrouter.ai/api/v1" })), undefined);
   assert.equal(loadDecisionEvaluator({}, () => { throw new Error("no settings"); }), undefined);
 });
 
