@@ -102,7 +102,9 @@ const fn env_only(
     }
 }
 
-const THINKING: &[&str] = &["default", "off", "minimal", "low", "medium", "high"];
+const THINKING: &[&str] = &[
+    "default", "off", "minimal", "low", "medium", "high", "xhigh", "max",
+];
 
 pub(crate) const GROUPS: &[Group] = &[
     Group {
@@ -160,6 +162,12 @@ pub(crate) const GROUPS: &[Group] = &[
         description: "platform.claude.com 키와 Claude 모델",
     },
     Group {
+        id: "openrouter",
+        section: "제공자",
+        label: "OpenRouter",
+        description: "openrouter.ai 키와 모델 선택",
+    },
+    Group {
         id: "search",
         section: "제공자",
         label: "웹 검색",
@@ -184,8 +192,8 @@ pub(crate) const FIELDS: &[Field] = &[
         "PLANABRAIN_AI_PROVIDER",
         "model",
         "응답 제공자",
-        "비우면 codex입니다. anthropic이면 Claude API로 답하고, 보조 호출과 판단도 Claude 보조 모델로 합니다.",
-        &["codex", "anthropic"],
+        "비우면 codex입니다. anthropic이면 Claude API, openrouter이면 OpenRouter로 답합니다.",
+        &["codex", "anthropic", "openrouter"],
     ),
     env_only(
         "TELEGRAM_API_TOKEN",
@@ -327,7 +335,7 @@ pub(crate) const FIELDS: &[Field] = &[
         "PLANABRAIN_CHAT_THINKING_MODE",
         "model",
         "사고 수준",
-        "codex는 reasoning effort, Claude는 effort로 보냅니다. off와 minimal은 low로 보내고, default면 모델 기본값을 씁니다.",
+        "codex는 reasoning effort, Claude는 effort, OpenRouter는 선택한 모델이 지원하는 effort로 보냅니다. default면 모델 기본값을 씁니다.",
         THINKING,
     ),
     hinted(
@@ -525,6 +533,36 @@ pub(crate) const FIELDS: &[Field] = &[
         "claude-haiku-5-5",
     ),
     field(
+        "OPENROUTER_API_KEY",
+        "openrouter",
+        "API 키",
+        "openrouter.ai에서 발급한 sk-or- 키입니다. OpenRouter 응답 제공자와 판단 모델(Jev)에 씁니다.",
+        Kind::Secret,
+    ),
+    hinted(
+        "PLANABRAIN_OPENROUTER_MODEL",
+        "openrouter",
+        "주 모델",
+        "답변에 쓰는 OpenRouter 모델입니다. 모델 목록에서 검색해 고르거나 모델 ID를 직접 입력합니다.",
+        Kind::Text,
+        "anthropic/claude-sonnet-4.6",
+    ),
+    field(
+        "PLANABRAIN_OPENROUTER_AUX_MODEL",
+        "openrouter",
+        "보조 모델",
+        "판단, 검색어 재작성, 전달문 재작성, 기억 작성에 씁니다. 비우면 주 모델을 씁니다.",
+        Kind::Text,
+    ),
+    hinted(
+        "PLANABRAIN_OPENROUTER_BASE_URL",
+        "openrouter",
+        "API 주소",
+        "OpenRouter 호환 기본 주소입니다. 비우면 https://openrouter.ai/api/v1을 씁니다.",
+        Kind::Text,
+        "https://openrouter.ai/api/v1",
+    ),
+    field(
         "OLLAMA_API_KEY",
         "search",
         "API 키",
@@ -575,13 +613,6 @@ pub(crate) const FIELDS: &[Field] = &[
         "판단 모델",
         "비우면 Jev 키가 있을 때 Jev, 없으면 응답 제공자의 보조 모델이 판단합니다. codex를 고르면 Jev 키가 있어도 보조 모델이 판단하고, off는 규칙 판단만 씁니다.",
         &["jev", "codex", "off"],
-    ),
-    field(
-        "OPENROUTER_API_KEY",
-        "decision",
-        "OpenRouter 키",
-        "판단 모델(Jev) 호출에만 씁니다.",
-        Kind::Secret,
     ),
     field(
         "PLANABRAIN_DECISION_API_KEY",

@@ -2,6 +2,7 @@ mod account;
 mod auth;
 mod catalog;
 mod credentials;
+mod openrouter;
 mod password;
 pub(crate) mod store;
 mod web;
@@ -64,6 +65,7 @@ fn routes(enabled: bool) -> Router {
         .route("/api/password", post(account::change_password))
         .route("/api/recovery-code", post(account::regenerate_recovery))
         .route("/api/overview", get(overview))
+        .route("/api/openrouter/models", get(openrouter::models))
         .route("/api/settings", get(settings).put(save_settings))
         .route("/api/settings/import-env", post(import_env))
         .route("/api/restart", post(restart))
@@ -218,22 +220,27 @@ async fn overview(headers: HeaderMap) -> Response {
         Ok(file) => file,
         Err(err) => return store_failed(&err),
     };
-    let anthropic = running("PLANABRAIN_AI_PROVIDER")
+    let (provider, model, aux_model) = match running("PLANABRAIN_AI_PROVIDER")
         .map(|provider| provider.to_ascii_lowercase())
-        .is_some_and(|provider| provider == "anthropic" || provider == "claude");
-    let (provider, model, aux_model) = if anthropic {
-        (
+        .as_deref()
+    {
+        Some("anthropic" | "claude") => (
             "anthropic",
             running("PLANABRAIN_ANTHROPIC_MODEL").unwrap_or_else(|| "claude-opus-5-5".to_string()),
             running("PLANABRAIN_ANTHROPIC_AUX_MODEL")
                 .or_else(|| Some("claude-haiku-5-5".to_string())),
-        )
-    } else {
-        (
+        ),
+        Some("openrouter" | "open-router" | "open_router") => (
+            "openrouter",
+            running("PLANABRAIN_OPENROUTER_MODEL")
+                .unwrap_or_else(|| "anthropic/claude-sonnet-4.6".to_string()),
+            running("PLANABRAIN_OPENROUTER_AUX_MODEL"),
+        ),
+        _ => (
             "codex",
             running("PLANABRAIN_CODEX_MODEL").unwrap_or_else(|| "gpt-6-astra".to_string()),
             running("PLANABRAIN_AUX_MODEL"),
-        )
+        ),
     };
     json(
         StatusCode::OK,
@@ -748,6 +755,14 @@ mod tests {
         assert_eq!(status(addr, "/api/session", "evil.com").await, 403);
         assert_ne!(status(addr, "/", "127.0.0.1").await, 403);
         assert_eq!(status(addr, "/api/overview", "localhost").await, 401);
+        assert_eq!(
+            status(addr, "/api/openrouter/models", "evil.com").await,
+            403
+        );
+        assert_eq!(
+            status(addr, "/api/openrouter/models", "localhost").await,
+            401
+        );
     }
 
     #[tokio::test]
