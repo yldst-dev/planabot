@@ -24,7 +24,7 @@
 - 대화에 나온 웹 링크를 모델이 필요하다고 판단할 때 안전하게 읽는 `web_fetch` 도구
 - 장기 메모리와 그룹 공용 메모리
 - 응답 잘림 감지 후 자동 이어쓰기
-- codex 게이트웨이 또는 Claude API(platform.claude.com)로 모델 호출, OpenRouter는 판단 모델(Jev)에만 사용
+- codex 게이트웨이, Claude API(platform.claude.com), OpenRouter 중 하나를 응답 제공자로 선택해 모델 호출
 
 ## 저장소 구조
 
@@ -188,11 +188,17 @@ npm run dev
 - 검색 1,000회당 10달러에 결과 토큰 비용이 듭니다. 검색 횟수와 오류 코드는 로그의 `서버 검색 횟수=` 줄에 남습니다.
 - Anthropic이 웹 검색 도구를 거절하면(400에 web search 언급) 그 요청만 검색 없이 한 번 다시 보내고 로그에 남깁니다. 검색 결과 페이지는 같은 턴에 `web_fetch`로 읽을 수 없습니다.
 
+### OpenRouter
+
+- `PLANABRAIN_AI_PROVIDER=openrouter`와 `OPENROUTER_API_KEY`로 켭니다.
+- 기본 모델은 `anthropic/claude-sonnet-4.6`(`PLANABRAIN_OPENROUTER_MODEL`)이며, 보조 호출 모델은 `PLANABRAIN_OPENROUTER_AUX_MODEL`(비우면 주 모델 사용), 기본 주소는 `https://openrouter.ai/api/v1`(`PLANABRAIN_OPENROUTER_BASE_URL`)입니다.
+- 사고 수준(`PLANABRAIN_CHAT_THINKING_MODE`)은 `default`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`를 지원하며, 대시보드에서 OpenRouter를 고르면 모델 목록 검색과 선택한 모델의 지원 `effort` 단계를 자동으로 불러옵니다.
+- 추론이 필수인 모델이 `off`를 거절하면(HTTP 400) 해당 요청만 `reasoning` 설정을 빼고 한 번 다시 시도합니다.
+
 ### 판단 모델 (OpenRouter Jev)
 
 - 턴 판단(할 일과 일정 경로, 최신 정보 필요 여부, 후속 질문, 인사, 기억 관련성)과 기억 저장 판단을 한 번의 호출로 처리합니다.
-- `OPENROUTER_API_KEY`(또는 `PLANABRAIN_DECISION_API_KEY`)가 있으면 `PLANABRAIN_DECISION_PROVIDER`를 비워 두어도 Jev가 판단합니다. 키가 없으면 선택한 provider의 보조 모델(codex 또는 Claude)이 같은 형식으로 판단하고, `off`로 두면 규칙 판단만 씁니다.
-- OpenRouter는 이 판단 모델에만 씁니다.
+- `OPENROUTER_API_KEY`(또는 `PLANABRAIN_DECISION_API_KEY`)가 있으면 `PLANABRAIN_DECISION_PROVIDER`를 비워 두어도 Jev가 판단합니다. 키가 없으면 선택한 provider의 보조 모델(codex, Claude, OpenRouter)이 같은 형식으로 판단하고, `off`로 두면 규칙 판단만 씁니다.
 
 ```bash
 CODEX_GATEWAY_API_KEY=cg_YOUR_KEY_HERE
@@ -211,9 +217,10 @@ OPENROUTER_API_KEY=YOUR_OPENROUTER_API_KEY_HERE
 
 - `TELEGRAM_API_TOKEN`
 - `PLANABRAIN_ENABLED`
-- `PLANABRAIN_AI_PROVIDER` (`codex` 기본, `anthropic`)
+- `PLANABRAIN_AI_PROVIDER` (`codex` 기본, `anthropic`, `openrouter`)
 - `CODEX_GATEWAY_API_KEY`, `PLANABRAIN_CODEX_BASE_URL`, `PLANABRAIN_CODEX_MODEL`
 - `ANTHROPIC_API_KEY`, `PLANABRAIN_ANTHROPIC_MODEL`, `PLANABRAIN_ANTHROPIC_AUX_MODEL`
+- `OPENROUTER_API_KEY`, `PLANABRAIN_OPENROUTER_MODEL`, `PLANABRAIN_OPENROUTER_AUX_MODEL`, `PLANABRAIN_OPENROUTER_BASE_URL`
 - `PLANABRAIN_DELIVERY_MAX_OUTPUT_TOKENS` (양의 정수, 0이나 `false`나 빈 값이면 기본 1024. 끄려면 `PLANABRAIN_DELIVERY_REWRITE_ENABLED`)
 - `PLANABRAIN_DELIVERY_REWRITE_ENABLED`
 - `PLANABRAIN_CHAT_THINKING_MODE`
