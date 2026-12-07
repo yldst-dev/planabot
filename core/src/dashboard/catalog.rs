@@ -171,7 +171,7 @@ pub(crate) const GROUPS: &[Group] = &[
         id: "search",
         section: "제공자",
         label: "웹 검색",
-        description: "Ollama 사전 검색",
+        description: "Ollama 사전 검색과 제공자 내장 웹 검색",
     },
     Group {
         id: "decision",
@@ -588,6 +588,14 @@ pub(crate) const FIELDS: &[Field] = &[
         "search",
         "Claude 내장 웹 검색",
         "Claude 응답 제공자에서 모델이 Anthropic 내장 웹 검색을 직접 씁니다. 켜면 Ollama 선검색은 건너뜁니다. 검색 1,000회당 10달러가 듭니다.",
+        Kind::Bool,
+        "1",
+    ),
+    hinted(
+        "PLANABRAIN_OPENROUTER_WEB_SEARCH",
+        "search",
+        "OpenRouter 내장 웹 검색",
+        "OpenRouter 응답 제공자에서 openrouter:web_search 서버 도구를 씁니다. 켜면 Ollama 선검색은 건너뜁니다. 검색 엔진별 추가 요금이 듭니다.",
         Kind::Bool,
         "1",
     ),
