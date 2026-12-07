@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { answerTurn } from "../chat/webSearchAnswer.js";
 import { DEFAULT_OPENROUTER_BASE_URL } from "../config/settings.js";
 import { currentExecution, runExecution } from "../runtime/execution.js";
 import { installFetch, jsonResponse } from "../testing/codex.js";
 import { testSettings } from "../testing/settings.js";
 import { invokeChatWithMetadata } from "./chat.js";
 import { ProviderApiError } from "./providerError.js";
+import { buildOpenRouterPayload, OPENROUTER_WEB_SEARCH_TOOL } from "./providers/openrouter.js";
 
 const settings = testSettings({
   aiProvider: "openrouter",
@@ -175,4 +177,160 @@ test("openrouter handles HTTP 200 error payloads, refusals, and length continuat
     assert.equal(continued.requests.length, 2);
     assert.match(result.content, /첫 문장\.[\s\S]*다음 문장\./u);
   } finally { continued.restore(); }
+});
+
+function searchCompletion(): Response {
+  return completion("서울은 맑고 28도입니다.", {
+    message: {
+      annotations: [
+        { type: "other", value: "ignored" },
+        {
+          type: "url_citation",
+          url_citation: {
+            url: "https://weather.example/seoul",
+            title: "서울 날씨",
+            content: "Seoul is clear and 28C.",
+            start_index: 0,
+            end_index: 14,
+          },
+        },
+        {
+          type: "url_citation",
+          url_citation: {
+            url: "https://weather.example/seoul#today",
+          },
+        },
+        {
+          type: "url_citation",
+          url: "https://kma.example/forecast",
+          title: "기상청 예보",
+        },
+      ],
+    },
+  });
+}
+
+test("openrouter attaches openrouter:web_search only when asked and extracts url_citation annotations", async () => {
+  const mock = installFetch(() => searchCompletion());
+  try {
+    const result = await invokeChatWithMetadata({
+      settings,
+      maxContinuations: 0,
+      webSearch: true,
+      messages: [{ role: "user", content: "서울 날씨 알려줘" }],
+    });
+    assert.deepEqual(mock.requests[0]?.body.tools, [OPENROUTER_WEB_SEARCH_TOOL]);
+    assert.equal("tool_choice" in mock.requests[0]!.body, false);
+    assert.equal(result.content, "서울은 맑고 28도입니다.");
+    assert.equal(result.searchUsed, true);
+    assert.deepEqual(result.citations, [
+      { url: "https://weather.example/seoul", title: "서울 날씨", evidence: "Seoul is clear and 28C." },
+      { url: "https://kma.example/forecast", title: "기상청 예보" },
+    ]);
+
+    await invokeChatWithMetadata({
+      settings,
+      maxContinuations: 0,
+      messages: [{ role: "user", content: "안녕" }],
+    });
+    assert.equal("tools" in mock.requests[1]!.body, false);
+
+    const combined = buildOpenRouterPayload(settings, [{ role: "user", content: "링크 확인" }], "auto", true);
+    assert.equal(combined.tool_choice, "auto");
+    assert.deepEqual(
+      (combined.tools as Array<{ type: string; }>).map((tool) => tool.type),
+      ["function", "openrouter:web_search"],
+    );
+
+    const disabled = buildOpenRouterPayload(settings, [{ role: "user", content: "마무리" }], "none", true);
+    assert.equal(disabled.tool_choice, "none");
+    assert.deepEqual(
+      (disabled.tools as Array<{ type: string; }>).map((tool) => tool.type),
+      ["function"],
+    );
+  } finally { mock.restore(); }
+});
+
+test("openrouter retries without web search on 400 or 404 tool errors and preserves reasoning fallback", async () => {
+  const rejected = (status: number, message: string): Response =>
+    jsonResponse({ error: { code: status, message } }, status);
+
+  const unsupported400 = installFetch((_request, index) =>
+    index === 1 ? rejected(400, "openrouter:web_search is not supported for this model") : completion("검색 없이 답합니다."));
+  try {
+    const result = await invokeChatWithMetadata({
+      settings,
+      maxContinuations: 0,
+      webSearch: true,
+      messages: [{ role: "user", content: "서울 날씨 알려줘" }],
+    });
+    assert.equal(result.content, "검색 없이 답합니다.");
+    assert.equal(unsupported400.requests.length, 2);
+    assert.equal("tools" in unsupported400.requests[1]!.body, false);
+  } finally { unsupported400.restore(); }
+
+  const noToolEndpoint404 = installFetch((_request, index) => {
+    if (index === 1) return rejected(400, "Reasoning is mandatory for this endpoint and cannot be disabled.");
+    if (index === 2) return rejected(404, "No endpoints found that support tool use.");
+    return completion("기본 설정으로 답합니다.");
+  });
+  try {
+    const result = await invokeChatWithMetadata({
+      settings: { ...settings, chatThinkingMode: "off" },
+      maxContinuations: 0,
+      webSearch: true,
+      messages: [{ role: "user", content: "서울 날씨 알려줘" }],
+    });
+    assert.equal(result.content, "기본 설정으로 답합니다.");
+    assert.equal(noToolEndpoint404.requests.length, 3);
+    assert.equal("reasoning" in noToolEndpoint404.requests[1]!.body, false);
+    assert.deepEqual(noToolEndpoint404.requests[1]?.body.tools, [OPENROUTER_WEB_SEARCH_TOOL]);
+    assert.equal("tools" in noToolEndpoint404.requests[2]!.body, false);
+  } finally { noToolEndpoint404.restore(); }
+
+  const unrelated = installFetch(() => rejected(400, "max_tokens: too large"));
+  try {
+    await assert.rejects(
+      invokeChatWithMetadata({
+        settings,
+        maxContinuations: 0,
+        webSearch: true,
+        messages: [{ role: "user", content: "서울 날씨 알려줘" }],
+      }),
+      ProviderApiError,
+    );
+    assert.equal(unrelated.requests.length, 1);
+  } finally { unrelated.restore(); }
+});
+
+test("answerTurn uses openrouter:web_search, skips Ollama pre-search, and appends cited sources", async () => {
+  const withSearch = {
+    ...settings,
+    openrouterWebSearchEnabled: true,
+    ollamaWebSearchEnabled: true,
+    ollamaApiKeys: ["ollama-should-not-be-called"],
+    ollamaSearchHost: "https://ollama.com",
+  };
+  const completionsUrl = `${DEFAULT_OPENROUTER_BASE_URL}/chat/completions`;
+  const mock = installFetch((request) => {
+    if (request.url === completionsUrl) return searchCompletion();
+    throw new Error(`unexpected fetch: ${request.url}`);
+  });
+  try {
+    const { answer } = await answerTurn({
+      question: "서울 날씨 알려줘",
+      currentTurnText: "서울 날씨 알려줘",
+      settings: withSearch,
+    });
+    assert.equal(mock.requests.length, 1);
+    assert.deepEqual(mock.requests[0]?.body.tools, [OPENROUTER_WEB_SEARCH_TOOL]);
+    assert.match(JSON.stringify(mock.requests[0]?.body.messages), /웹 검색 도구로 확인/u);
+    assert.doesNotMatch(JSON.stringify(mock.requests[0]?.body.messages), /\[웹 검색 결과\]/u);
+    assert.match(answer, /서울은 맑고 28도입니다\./u);
+    assert.match(answer, /출처: \[서울 날씨\]\(https:\/\/weather\.example\/seoul\)/u);
+
+    await answerTurn({ question: "안녕", currentTurnText: "안녕", settings: withSearch });
+    assert.equal("tools" in mock.requests[1]!.body, false);
+    assert.doesNotMatch(JSON.stringify(mock.requests[1]?.body.messages), /웹 검색 도구로 확인/u);
+  } finally { mock.restore(); }
 });

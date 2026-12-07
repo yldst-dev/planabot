@@ -17,7 +17,10 @@ export function usesPreSearchContext(settings: Settings): boolean {
 }
 
 export function usesServerSearch(settings: Settings): boolean {
-  return settings.aiProvider === "anthropic" && settings.anthropicWebSearchEnabled;
+  return (
+    (settings.aiProvider === "anthropic" && settings.anthropicWebSearchEnabled) ||
+    (settings.aiProvider === "openrouter" && settings.openrouterWebSearchEnabled)
+  );
 }
 
 export function buildSearchQuery(text: string): string {

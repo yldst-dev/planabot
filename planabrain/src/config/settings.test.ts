@@ -154,6 +154,12 @@ test("the claude server search flag is on by default and must be a boolean", () 
   assert.throws(() => withEnv({ ...CODEX_ENV, PLANABRAIN_ANTHROPIC_WEB_SEARCH: "maybe" }, loadSettings), /PLANABRAIN_ANTHROPIC_WEB_SEARCH/);
 });
 
+test("the openrouter server search flag is on by default and must be a boolean", () => {
+  assert.equal(withEnv(CODEX_ENV, loadSettings).openrouterWebSearchEnabled, true);
+  assert.equal(withEnv({ ...CODEX_ENV, PLANABRAIN_OPENROUTER_WEB_SEARCH: "0" }, loadSettings).openrouterWebSearchEnabled, false);
+  assert.throws(() => withEnv({ ...CODEX_ENV, PLANABRAIN_OPENROUTER_WEB_SEARCH: "maybe" }, loadSettings), /PLANABRAIN_OPENROUTER_WEB_SEARCH/);
+});
+
 test("thinking mode accepts known levels and rejects others", () => {
   assert.equal(withEnv(CODEX_ENV, loadSettings).chatThinkingMode, "default");
   assert.equal(withEnv({ ...CODEX_ENV, PLANABRAIN_CHAT_THINKING_MODE: "none" }, loadSettings).chatThinkingMode, "off");

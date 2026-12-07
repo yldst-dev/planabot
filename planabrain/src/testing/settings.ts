@@ -14,6 +14,7 @@ export function testSettings(overrides: Partial<Settings> = {}): Settings {
     ollamaWebSearchEnabled: true,
     ollamaWebSearchMaxResults: 3,
     anthropicWebSearchEnabled: false,
+    openrouterWebSearchEnabled: false,
     webFetchEnabled: false,
     webFetchTimeoutMs: 1000,
     webFetchMaxBytes: 100000,
