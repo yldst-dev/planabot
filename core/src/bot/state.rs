@@ -278,15 +278,28 @@ impl AppState {
         let Some(reply) = conversation_reply(msg) else {
             return planabrain_default_scope_id(msg);
         };
+        let requester = requester_user_id(msg);
         let tracker = self.planabrain_replies.read().ok();
         if let Some(record) = tracker
             .as_ref()
             .and_then(|tracker| tracker.get(reply.chat.id, reply.id))
             .filter(|record| !record.conversation_scope_id.trim().is_empty())
         {
-            return record.conversation_scope_id;
+            if msg.chat.is_private()
+                || (requester.is_some() && reply_record_owner(&record) == requester)
+            {
+                return record.conversation_scope_id;
+            }
+            return planabrain_default_scope_id(msg);
         }
-        format!("reply_{}", reply.id.0)
+        if msg.chat.is_private() {
+            format!("reply_{}", reply.id.0)
+        } else {
+            match requester {
+                Some(user_id) => format!("reply_{}_user_{user_id}", reply.id.0),
+                None => format!("reply_{}", reply.id.0),
+            }
+        }
     }
 
     pub(crate) fn planabrain_reply_owner_user_id(&self, msg: &Message) -> Option<u64> {
@@ -301,18 +314,29 @@ impl AppState {
         Some(record.owner_user_id.unwrap_or(raw_owner))
     }
 
-    pub(crate) async fn record_planabrain_reply(&self, msg: &Message, conversation_scope_id: &str) {
-        self.record_planabrain_reply_with_owner(msg, conversation_scope_id, None, Vec::new())
-            .await;
+    pub(crate) async fn record_planabrain_reply(
+        &self,
+        msg: &Message,
+        conversation_scope_id: &str,
+        owner_user_id: Option<u64>,
+    ) {
+        self.record_planabrain_reply_with_owner(
+            msg,
+            conversation_scope_id,
+            owner_user_id,
+            Vec::new(),
+        )
+        .await;
     }
 
     pub(crate) async fn record_planabrain_reply_with_images(
         &self,
         msg: &Message,
         conversation_scope_id: &str,
+        owner_user_id: Option<u64>,
         images: Vec<ImageSource>,
     ) {
-        self.record_planabrain_reply_with_owner(msg, conversation_scope_id, None, images)
+        self.record_planabrain_reply_with_owner(msg, conversation_scope_id, owner_user_id, images)
             .await;
     }
 
@@ -526,12 +550,19 @@ pub(crate) fn conversation_reply(msg: &Message) -> Option<&Message> {
         .filter(|reply| reply.forum_topic_created().is_none())
 }
 
+fn reply_record_owner(record: &PlanabrainReplyRecord) -> Option<u64> {
+    record.owner_user_id.or_else(|| {
+        let scope = &record.conversation_scope_id;
+        scope
+            .strip_prefix("todo_")
+            .or_else(|| scope.strip_prefix("schedule_"))
+            .or_else(|| scope.rsplit_once("_user_").map(|(_, owner)| owner))
+            .and_then(|value| value.parse::<u64>().ok())
+    })
+}
+
 pub(crate) fn planabrain_default_scope_id(msg: &Message) -> String {
-    default_conversation_scope_id(
-        msg.chat.id.0,
-        msg.chat.is_private(),
-        msg.from.as_ref().map(|user| user.id.0),
-    )
+    default_conversation_scope_id(msg.chat.id.0, msg.chat.is_private(), requester_user_id(msg))
 }
 
 fn default_conversation_scope_id(chat_id: i64, is_private: bool, user_id: Option<u64>) -> String {
@@ -887,5 +918,92 @@ mod tests {
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].conversation_scope_id, "todo_10");
         assert_eq!(parsed[0].owner_user_id, Some(10));
+    }
+
+    #[test]
+    fn group_replies_never_share_conversation_scope_across_users() {
+        let state = super::AppState::new(
+            "bot".into(),
+            teloxide::types::UserId(1),
+            crate::hitomi::GalleryClient::new(),
+            None,
+            None,
+        );
+        {
+            let mut tracker = state.planabrain_replies.write().unwrap();
+            tracker.insert(PlanabrainReplyRecord {
+                chat_id: -100,
+                message_id: 100,
+                conversation_scope_id: "chat_-100_user_20".to_string(),
+                owner_user_id: Some(20),
+                images: Vec::new(),
+            });
+            tracker.insert(PlanabrainReplyRecord {
+                chat_id: -100,
+                message_id: 101,
+                conversation_scope_id: "reply_50".to_string(),
+                owner_user_id: None,
+                images: Vec::new(),
+            });
+            tracker.insert(PlanabrainReplyRecord {
+                chat_id: -100,
+                message_id: 102,
+                conversation_scope_id: "chat_-100_user_20".to_string(),
+                owner_user_id: None,
+                images: Vec::new(),
+            });
+        }
+
+        let reply_msg = |from_id: u64, reply_to_id: i32| {
+            message(serde_json::json!({
+                "message_id": 200, "date": 0, "text": "프라나야 날씨 어때",
+                "chat": {"id": -100, "title": "g", "type": "supergroup"},
+                "from": {"id": from_id, "is_bot": false, "first_name": "U"},
+                "reply_to_message": {
+                    "message_id": reply_to_id, "date": 0, "text": "원문",
+                    "chat": {"id": -100, "title": "g", "type": "supergroup"},
+                    "from": {"id": 1, "is_bot": true, "first_name": "Prana"}
+                }
+            }))
+        };
+        assert_eq!(
+            state.planabrain_conversation_scope_id(&reply_msg(20, 100)),
+            "chat_-100_user_20"
+        );
+        assert_eq!(
+            state.planabrain_conversation_scope_id(&reply_msg(10, 100)),
+            "chat_-100_user_10"
+        );
+        assert_eq!(
+            state.planabrain_conversation_scope_id(&reply_msg(10, 101)),
+            "chat_-100_user_10"
+        );
+        assert_eq!(
+            state.planabrain_conversation_scope_id(&reply_msg(20, 102)),
+            "chat_-100_user_20"
+        );
+        assert_eq!(
+            state.planabrain_conversation_scope_id(&reply_msg(10, 102)),
+            "chat_-100_user_10"
+        );
+        assert_eq!(
+            state.planabrain_conversation_scope_id(&reply_msg(10, 50)),
+            "reply_50_user_10"
+        );
+        assert_eq!(
+            state.planabrain_conversation_scope_id(&reply_msg(20, 50)),
+            "reply_50_user_20"
+        );
+
+        let anonymous = message(serde_json::json!({
+            "message_id": 201, "date": 0, "text": "프라나야 안녕",
+            "chat": {"id": -100, "title": "g", "type": "supergroup"},
+            "sender_chat": {"id": -100, "title": "g", "type": "supergroup"},
+            "from": {"id": 1087968824, "is_bot": true, "first_name": "Group"}
+        }));
+        assert_eq!(
+            super::planabrain_default_scope_id(&anonymous),
+            format!("chat_-100_user_{}", super::SENDER_CHAT_USER_BASE | 100)
+        );
     }
 }

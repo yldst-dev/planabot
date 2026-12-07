@@ -25,7 +25,6 @@ struct LocalMemoryResetOutput {
 #[derive(Debug, Deserialize)]
 pub(crate) struct MemoryItem {
     pub id: i64,
-    pub kind: String,
     pub content: String,
 }
 
@@ -1013,6 +1012,7 @@ fn build_memory_exchange_command(
 ) -> Result<(ProcessCommand, Vec<TempFile>)> {
     const MAX_LOCAL_MEMORY_TEXT_CHARS: usize = 2000;
     let mut command = build_planabrain_command(planabrain_root)?;
+    apply_dotenv_path(&mut command, planabrain_root);
     command
         .current_dir(planabrain_root)
         .arg("memory-exchange")
@@ -1063,6 +1063,7 @@ async fn run_planabrain_memory_reset_user(
     user_id: &str,
 ) -> Result<LocalMemoryResetOutput> {
     let mut command = build_planabrain_command(planabrain_root)?;
+    apply_dotenv_path(&mut command, planabrain_root);
     command
         .current_dir(planabrain_root)
         .arg("memory-reset-user")

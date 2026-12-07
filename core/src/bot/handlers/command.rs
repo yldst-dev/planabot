@@ -466,12 +466,7 @@ fn render_memory_list(memories: &[planabrain::MemoryItem]) -> String {
     }
     let mut lines = vec!["기억 목록.".to_string(), "선생님.".to_string()];
     for memory in memories.iter().take(MAX_LISTED) {
-        let label = if memory.kind == "room" {
-            " [대화방]"
-        } else {
-            ""
-        };
-        lines.push(format!("#{}{} {}", memory.id, label, memory.content));
+        lines.push(format!("#{} {}", memory.id, memory.content));
     }
     if memories.len() > MAX_LISTED {
         lines.push(format!("외 {}건.", memories.len() - MAX_LISTED));
@@ -485,10 +480,9 @@ mod memory_list_tests {
     use super::render_memory_list;
     use crate::planabrain::MemoryItem;
 
-    fn item(id: i64, kind: &str, content: &str) -> MemoryItem {
+    fn item(id: i64, content: &str) -> MemoryItem {
         MemoryItem {
             id,
-            kind: kind.to_string(),
             content: content.to_string(),
         }
     }
@@ -499,16 +493,16 @@ mod memory_list_tests {
     }
 
     #[test]
-    fn memory_list_shows_ids_room_label_and_overflow() {
+    fn memory_list_shows_ids_and_overflow() {
         let mut memories = vec![
-            item(12, "fact", "사용자는 부산에 산다"),
-            item(13, "room", "이 방은 금요일마다 회의한다"),
+            item(12, "사용자는 부산에 산다"),
+            item(13, "사용자는 녹차를 좋아한다"),
         ];
-        memories.extend((0..40).map(|index| item(100 + index, "fact", "기억")));
+        memories.extend((0..40).map(|index| item(100 + index, "기억")));
         let rendered = render_memory_list(&memories);
         assert!(
             rendered
-                .starts_with("기억 목록.\n선생님.\n#12 사용자는 부산에 산다\n#13 [대화방] 이 방은")
+                .starts_with("기억 목록.\n선생님.\n#12 사용자는 부산에 산다\n#13 사용자는 녹차를")
         );
         assert!(rendered.contains("외 2건."));
         assert!(rendered.ends_with("삭제: /forget 번호"));

@@ -178,7 +178,7 @@ where
         )
         .await?;
         state
-            .record_planabrain_reply(&sent, &conversation_scope_id)
+            .record_planabrain_reply(&sent, &conversation_scope_id, requester_user_id)
             .await;
         return Ok(());
     }
@@ -206,7 +206,7 @@ where
         )
         .await?;
         state
-            .record_planabrain_reply(&sent, &conversation_scope_id)
+            .record_planabrain_reply(&sent, &conversation_scope_id, requester_user_id)
             .await;
         return Ok(());
     };
@@ -263,7 +263,7 @@ where
                 .await;
         } else {
             state
-                .record_planabrain_reply(&sent, &conversation_scope_id)
+                .record_planabrain_reply(&sent, &conversation_scope_id, requester_user_id)
                 .await;
         }
         return Ok(());
@@ -336,7 +336,7 @@ where
             )
             .await?;
             state
-                .record_planabrain_reply(&sent, &conversation_scope_id)
+                .record_planabrain_reply(&sent, &conversation_scope_id, requester_user_id)
                 .await;
             return Ok(());
         }
@@ -357,7 +357,7 @@ where
                 )
                 .await?;
                 state
-                    .record_planabrain_reply(&sent, &conversation_scope_id)
+                    .record_planabrain_reply(&sent, &conversation_scope_id, requester_user_id)
                     .await;
                 return Ok(());
             }
@@ -365,7 +365,12 @@ where
             let sent = deliver_planabrain_answer(&bot, &msg, reply).await?;
             let memory_turn_text = with_image_marker(&memory_turn_text, seen_images.len());
             state
-                .record_planabrain_reply_with_images(&sent, &conversation_scope_id, seen_images)
+                .record_planabrain_reply_with_images(
+                    &sent,
+                    &conversation_scope_id,
+                    requester_user_id,
+                    seen_images,
+                )
                 .await;
             drop(planabrain_permit);
             if !memory_turn_text.is_empty() {
@@ -407,7 +412,7 @@ where
             )
             .await?;
             state
-                .record_planabrain_reply(&sent, &conversation_scope_id)
+                .record_planabrain_reply(&sent, &conversation_scope_id, requester_user_id)
                 .await;
             if let Some(kind) = kind {
                 maybe_notify_admin_service_error(&bot, kind).await;
