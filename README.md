@@ -188,6 +188,14 @@ npm run dev
 - 검색 1,000회당 10달러에 결과 토큰 비용이 듭니다. 검색 횟수와 오류 코드는 로그의 `서버 검색 횟수=` 줄에 남습니다.
 - Anthropic이 웹 검색 도구를 거절하면(400에 web search 언급) 그 요청만 검색 없이 한 번 다시 보내고 로그에 남깁니다. 검색 결과 페이지는 같은 턴에 `web_fetch`로 읽을 수 없습니다.
 
+### 웹 검색 (OpenRouter 내장)
+
+- `PLANABRAIN_AI_PROVIDER=openrouter`이면 `OPENROUTER_API_KEY`로 기본 켜지고, `PLANABRAIN_OPENROUTER_WEB_SEARCH=0`으로 끕니다.
+- 켜면 답변을 만드는 호출에만 OpenRouter 서버 도구 `openrouter:web_search`(`engine: "auto"`, 검색당 최대 5건, 턴 합계 최대 15건)를 붙이고, 검색할지와 검색어는 모델이 정합니다. 보조 호출이나 단순 인사, 친밀 대화 턴에는 붙이지 않습니다.
+- 켜진 턴은 Ollama 선검색과 `출처번호` 줄을 쓰지 않고, 응답 `annotations`의 `url_citation` 출처를 검증해 붙입니다.
+- `engine: "auto"`는 제공자 기본 검색을 우선 사용하고, 지원하지 않는 모델에서는 OpenRouter 기본 검색 엔진(Exa 등)으로 검색하며 엔진별 추가 요금이 듭니다.
+- 모델이나 엔드포인트가 웹 검색 도구를 거절하면(HTTP 400 또는 404) 그 요청만 검색 도구 없이 한 번 다시 보내고 로그에 남깁니다.
+
 ### OpenRouter
 
 - `PLANABRAIN_AI_PROVIDER=openrouter`와 `OPENROUTER_API_KEY`로 켭니다.
@@ -242,7 +250,7 @@ OPENROUTER_API_KEY=YOUR_OPENROUTER_API_KEY_HERE
 
 ### 웹 검색과 판단 모델
 
-- `PLANABRAIN_OLLAMA_ENABLE_WEB_SEARCH`, `OLLAMA_API_KEY`, `OLLAMA_API_KEYS`, `PLANABRAIN_OLLAMA_SEARCH_HOST`, `PLANABRAIN_OLLAMA_WEB_SEARCH_MAX_RESULTS`, `PLANABRAIN_ANTHROPIC_WEB_SEARCH`
+- `PLANABRAIN_OLLAMA_ENABLE_WEB_SEARCH`, `OLLAMA_API_KEY`, `OLLAMA_API_KEYS`, `PLANABRAIN_OLLAMA_SEARCH_HOST`, `PLANABRAIN_OLLAMA_WEB_SEARCH_MAX_RESULTS`, `PLANABRAIN_ANTHROPIC_WEB_SEARCH`, `PLANABRAIN_OPENROUTER_WEB_SEARCH`
 - `PLANABRAIN_DECISION_PROVIDER`, `OPENROUTER_API_KEY`, `PLANABRAIN_DECISION_API_KEY`, `PLANABRAIN_DECISION_BASE_URL`, `PLANABRAIN_DECISION_MODEL`, `PLANABRAIN_DECISION_TIMEOUT_MS`, `PLANABRAIN_DECISION_CODEX_TIMEOUT_MS`
 
 ### 장기 메모리
