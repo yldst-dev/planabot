@@ -64,9 +64,9 @@ export function buildMemoryContext(params: {
   return renderMemoryContext(selected, params.tokenBudget ?? 900);
 }
 
-export function listRecentTurns(chatId: string, conversationId: string): ConversationTurn[] {
+export function listRecentTurns(chatId: string, conversationId: string, ownerUserId?: string): ConversationTurn[] {
   const config = loadMemoryConfig();
-  return openMemoryDatabase(config).listConversationTurns(chatId, conversationId, Date.now() - config.conversationTtlMs);
+  return openMemoryDatabase(config).listConversationTurns(chatId, conversationId, Date.now() - config.conversationTtlMs, ownerUserId);
 }
 
 export function listMemories(userId: string, chatId: string): MemoryRecord[] {

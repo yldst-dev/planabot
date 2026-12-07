@@ -11,7 +11,7 @@ const MAX_CANDIDATES = 16;
 const FALLBACK_LIMIT = 5;
 const FALLBACK_MIN_OVERLAP = 0.12;
 const RECENCY_HALF_LIFE_MS = 30 * 24 * 60 * 60 * 1000;
-const SUBJECT_PREFIX = /^(?:사용자(?:는|의|가)|이 방은)\s*/u;
+const SUBJECT_PREFIX = /^사용자(?:는|의|가)\s*/u;
 
 export function selectRecall(memories: MemoryRecord[], query: string, now = Date.now()): MemoryRecall {
   const pinned = memories
@@ -41,20 +41,16 @@ export function fallbackRelevant(candidates: MemoryRecord[], query: string): Mem
 
 export function renderMemoryContext(memories: MemoryRecord[], tokenBudget: number): string | null {
   const personal: string[] = [];
-  const room: string[] = [];
   let used = 0;
   for (const memory of memories) {
     const line = `- ${memory.content}`;
     const cost = estimateTokens(line) + 2;
     if (used + cost > tokenBudget) continue;
     used += cost;
-    (memory.kind === "room" ? room : personal).push(line);
+    personal.push(line);
   }
-  if (personal.length === 0 && room.length === 0) return null;
-  return [
-    ...(personal.length ? ["사용자에 대해 기억하는 내용:", ...personal] : []),
-    ...(room.length ? ["이 대화방에 대해 기억하는 내용:", ...room] : []),
-  ].join("\n");
+  if (personal.length === 0) return null;
+  return ["사용자에 대해 기억하는 내용:", ...personal].join("\n");
 }
 
 function priorScore(memory: MemoryRecord, queryGrams: Set<string>, now: number): number {

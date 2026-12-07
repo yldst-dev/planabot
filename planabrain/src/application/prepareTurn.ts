@@ -52,7 +52,7 @@ export type TurnPrepareDeps = {
     query: string;
     tokenBudget?: number;
   }) => Promise<string | null>;
-  listRecentTurns: (input: { chatScope: string; conversationId: string; }) => Promise<RecentTurn[]>;
+  listRecentTurns: (input: { userId: string; chatScope: string; conversationId: string; }) => Promise<RecentTurn[]>;
 };
 
 export async function prepareTurn(
@@ -82,6 +82,7 @@ async function executePrepareTurn(input: TurnPrepareInput, deps: TurnPrepareDeps
   if (memoryEnabled && input.conversationId) {
     try {
       recentTurns = await deps.listRecentTurns({
+        userId: input.userId,
         chatScope: input.chatScope,
         conversationId: input.conversationId,
       });
@@ -179,7 +180,7 @@ export function buildTurnPrepareDeps(nowMs?: number): TurnPrepareDeps {
     listTodos: (userId) => listTodos(userId),
     recallMemory: async (params) => recallMemories({ userId: params.userId, chatId: params.chatScope, query: params.query }),
     renderMemory: async (params) => buildMemoryContext(params),
-    listRecentTurns: async (params) => listRecentTurns(params.chatScope, params.conversationId),
+    listRecentTurns: async (params) => listRecentTurns(params.chatScope, params.conversationId, params.userId),
   };
 }
 

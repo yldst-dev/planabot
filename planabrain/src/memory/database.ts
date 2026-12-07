@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
-import type { ChatContext, ConversationTurn, MemoryKind, MemoryOperation, MemoryRecord, WireMessage } from "./types.js";
+import { isDirectChat, type ChatContext, type ConversationTurn, type MemoryKind, type MemoryOperation, type MemoryRecord, type WireMessage } from "./types.js";
 
 type SqliteModule = { DatabaseSync: new (path: string) => DatabaseSync; };
 type Row = Record<string, SQLInputValue>;
@@ -51,10 +51,7 @@ CREATE TABLE IF NOT EXISTS resets (
 );
 `;
 
-const VISIBLE = `(
-  (subject_user_id = :userId AND (chat_id = :chatId OR (:direct = 1 AND direct = 0)))
-  OR (subject_user_id IS NULL AND chat_id = :chatId)
-)`;
+const VISIBLE = `(subject_user_id = :userId AND (chat_id = :chatId OR (:direct = 1 AND direct = 0)))`;
 
 export class MemoryDatabase {
   private readonly db: DatabaseSync;
@@ -67,6 +64,9 @@ export class MemoryDatabase {
     this.db.exec("PRAGMA journal_mode = WAL");
     this.db.exec("PRAGMA synchronous = NORMAL");
     this.db.exec(SCHEMA);
+    if (this.db.prepare("SELECT 1 FROM memories WHERE subject_user_id IS NULL OR kind = 'room' LIMIT 1").get()) {
+      this.db.prepare("DELETE FROM memories WHERE subject_user_id IS NULL OR kind = 'room'").run();
+    }
   }
 
   close(): void {
@@ -125,12 +125,20 @@ export class MemoryDatabase {
     });
   }
 
-  listConversationTurns(chatId: string, conversationId: string, cutoffAt: number): ConversationTurn[] {
-    const rows = this.db.prepare(`
-      SELECT role, text, at, owner_user_id, wire_messages, epoch FROM conversation_turns
-      WHERE chat_id = ? AND conversation_id = ? AND at >= ?
-      ORDER BY at ASC, id ASC
-    `).all(chatId, conversationId, cutoffAt) as Row[];
+  listConversationTurns(chatId: string, conversationId: string, cutoffAt: number, ownerUserId?: string): ConversationTurn[] {
+    const rows = (
+      ownerUserId !== undefined && !isDirectChat(ownerUserId, chatId)
+        ? this.db.prepare(`
+            SELECT role, text, at, owner_user_id, wire_messages, epoch FROM conversation_turns
+            WHERE chat_id = ? AND conversation_id = ? AND at >= ? AND owner_user_id = ?
+            ORDER BY at ASC, id ASC
+          `).all(chatId, conversationId, cutoffAt, ownerUserId)
+        : this.db.prepare(`
+            SELECT role, text, at, owner_user_id, wire_messages, epoch FROM conversation_turns
+            WHERE chat_id = ? AND conversation_id = ? AND at >= ?
+            ORDER BY at ASC, id ASC
+          `).all(chatId, conversationId, cutoffAt)
+    ) as Row[];
     return rows.map((row) => ({
       role: row.role === "assistant" ? "assistant" : "user",
       text: String(row.text),
@@ -161,11 +169,10 @@ export class MemoryDatabase {
       let applied = 0;
       for (const operation of params.operations) {
         if (operation.op === "add") {
-          const subject = operation.kind === "room" ? null : params.context.userId;
           this.db.prepare(`
             INSERT INTO memories (subject_user_id, chat_id, direct, kind, content, importance, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(subject, params.context.chatId, params.context.direct ? 1 : 0, operation.kind, operation.content, operation.importance, now, now);
+          `).run(params.context.userId, params.context.chatId, params.context.direct ? 1 : 0, operation.kind, operation.content, operation.importance, now, now);
           applied += 1;
           continue;
         }
@@ -184,12 +191,6 @@ export class MemoryDatabase {
           ORDER BY importance DESC, updated_at DESC LIMIT :limit
         )
       `).run({ userId: params.context.userId, limit: params.maxMemoriesPerUser });
-      this.db.prepare(`
-        DELETE FROM memories WHERE subject_user_id IS NULL AND chat_id = :chatId AND id NOT IN (
-          SELECT id FROM memories WHERE subject_user_id IS NULL AND chat_id = :chatId
-          ORDER BY importance DESC, updated_at DESC LIMIT :limit
-        )
-      `).run({ chatId: params.context.chatId, limit: params.maxMemoriesPerUser });
       return applied;
     });
   }
@@ -208,14 +209,19 @@ export class MemoryDatabase {
   }
 
   resetUser(userId: string): boolean {
+    const dmChatId = `chat_${userId}`;
+    const userSuffix = `%\\_user\\_${escapeLike(userId)}`;
     return this.transaction(() => {
       this.db.prepare("INSERT INTO resets (user_id, at) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET at = excluded.at").run(userId, Date.now());
       const memories = this.db.prepare("DELETE FROM memories WHERE subject_user_id = ?").run(userId);
       const turns = this.db.prepare(`
-        DELETE FROM conversation_turns WHERE owner_user_id = :userId OR (role = 'assistant' AND id IN (
-          SELECT id + 1 FROM conversation_turns WHERE owner_user_id = :userId AND role = 'user'
-        ))
-      `).run({ userId });
+        DELETE FROM conversation_turns
+        WHERE owner_user_id = :userId
+          OR (owner_user_id IS NULL AND (chat_id = :dmChatId OR conversation_id = :dmChatId OR conversation_id LIKE :userSuffix ESCAPE '\\'))
+          OR (role = 'assistant' AND id IN (
+            SELECT id + 1 FROM conversation_turns WHERE owner_user_id = :userId AND role = 'user'
+          ))
+      `).run({ userId, dmChatId, userSuffix });
       return Number(memories.changes) + Number(turns.changes) > 0;
     });
   }
@@ -249,10 +255,14 @@ function visibilityParams(context: ChatContext): Record<string, SQLInputValue> {
   return { userId: context.userId, chatId: context.chatId, direct: context.direct ? 1 : 0 };
 }
 
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/gu, "\\$&");
+}
+
 function toRecord(row: Row): MemoryRecord {
   return {
     id: Number(row.id),
-    subjectUserId: typeof row.subject_user_id === "string" ? row.subject_user_id : null,
+    subjectUserId: String(row.subject_user_id),
     chatId: String(row.chat_id),
     direct: Number(row.direct) === 1,
     kind: String(row.kind) as MemoryKind,

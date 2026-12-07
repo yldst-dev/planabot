@@ -1,6 +1,6 @@
 import type { WireMessage } from "../integrations/contracts.js";
 
-export const MEMORY_KINDS = ["profile", "request", "preference", "fact", "plan", "relationship", "room"] as const;
+export const MEMORY_KINDS = ["profile", "request", "preference", "fact", "plan", "relationship"] as const;
 
 export type MemoryKind = (typeof MEMORY_KINDS)[number];
 
@@ -14,7 +14,7 @@ export type ChatContext = {
 
 export type MemoryRecord = {
   id: number;
-  subjectUserId: string | null;
+  subjectUserId: string;
   chatId: string;
   direct: boolean;
   kind: MemoryKind;
