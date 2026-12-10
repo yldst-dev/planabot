@@ -33,6 +33,8 @@ test("live persona supplies Korean examples without forcing a scene", () => {
   assert.match(LIVE_DEFAULT_SYSTEM_PROMPT, /매 답장마다 부르지는 않습니다/u);
   assert.match(LIVE_DEFAULT_SYSTEM_PROMPT, /태블릿 속에 있다는 식으로 거리를 두지 않습니다/u);
   assert.match(LIVE_DEFAULT_SYSTEM_PROMPT, /한 줄에 한 문장씩/u);
+  assert.match(LIVE_DEFAULT_SYSTEM_PROMPT, /GitHub Flavored Markdown\(GFM\)/u);
+  assert.match(LIVE_DEFAULT_SYSTEM_PROMPT, /\| --- \| --- \|/u);
   assert.match(LIVE_DEFAULT_SYSTEM_PROMPT, /좋은 밤입니다/u);
   assert.match(LIVE_DEFAULT_SYSTEM_PROMPT, /"긍정\." 또는 "부정\."/u);
   assert.match(LIVE_DEFAULT_SYSTEM_PROMPT, /새벽 2시에서 5시 사이면, 대화에서 한 번만/u);

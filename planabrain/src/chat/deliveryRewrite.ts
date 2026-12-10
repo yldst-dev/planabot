@@ -28,7 +28,8 @@ export function deliveryRuleLines(): string[] {
   return [
     `사실관계, 날짜, 수치, 고유명사는 유지하십시오.`,
     `출처는 애플리케이션이 추가하므로 출처 줄이나 URL을 작성하지 마십시오.`,
-    `메타 설명, 내부 판단, 마크다운, 목록 기호는 금지합니다.`,
+    `메타 설명과 내부 판단은 금지합니다.`,
+    `비교·정리·코드처럼 구조화가 유리할 때만 GFM 표와 마크다운을 절제해 쓰고, 마크다운 이미지(![]())와 HTML 태그는 쓰지 마십시오.`,
   ];
 }
 
@@ -119,7 +120,7 @@ export function normalizeDeliveryText(raw: string): string {
   }
   text = text.replace(/\n{3,}/g, "\n\n").trim();
   const lines = text.split("\n");
-  const fenced = closedFenceLines(lines);
+  const fenced = closedBlockLines(lines);
   return lines.map((line, index) => (fenced[index] ? line : breakIntoSentenceLines(line))).join("\n").trim();
 }
 
@@ -138,9 +139,37 @@ function closedFenceLines(lines: string[]): boolean[] {
   return inside;
 }
 
+function closedBlockLines(lines: string[]): boolean[] {
+  const inside = closedFenceLines(lines);
+  let openMath = -1;
+  lines.forEach((line, index) => {
+    if (inside[index]) return;
+    if (!/^\s*\$\$\s*$/u.test(line)) return;
+    if (openMath < 0) {
+      openMath = index;
+      return;
+    }
+    inside.fill(true, openMath, index + 1);
+    openMath = -1;
+  });
+  return inside;
+}
+
+function isMarkdownStructureLine(content: string): boolean {
+  return (
+    /^#{1,6}\s/u.test(content) ||
+    /^>\s?/u.test(content) ||
+    /^(?:[-*+]\s|\d+\.\s)/u.test(content) ||
+    /^(?:---+|\*\*\*+|___+)$/u.test(content) ||
+    /^\|.*\|$/u.test(content) ||
+    /^\[\^[^\]]+\]:/u.test(content) ||
+    /^\$\$/u.test(content)
+  );
+}
+
 function breakIntoSentenceLines(line: string): string {
-  const content = line.trimStart();
-  if (!content || content.startsWith("출처:") || /https?:\/\//i.test(line)) {
+  const content = line.trim();
+  if (!content || content.startsWith("출처:") || /https?:\/\//i.test(line) || isMarkdownStructureLine(content)) {
     return line;
   }
   return line

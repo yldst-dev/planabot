@@ -222,9 +222,22 @@ test("search, source number and link parsing stay fast on long adversarial text"
   assert.ok(performance.now() - started < 1_000);
 });
 
-test("delivery formatting leaves closed code blocks unsplit", () => {
+test("delivery formatting leaves closed code blocks and markdown structures unsplit", () => {
   const code = "```js\nalert('Hello! World'); console.log('A. B');\n```";
   assert.equal(normalizeDeliveryText(`설명입니다. 다음입니다.\n${code}`), `설명입니다.\n다음입니다.\n${code}`);
+  const structured = [
+    "## 1. 비교 요약. 핵심 정리",
+    "| 항목 | 설명 |",
+    "| --- | --- |",
+    "| 가격 | 10원입니다. 참고용입니다. |",
+    "- 첫째 항목입니다. 부연입니다.",
+    "1. 번호 항목입니다. 계속됩니다.",
+    "> 인용문입니다. 다음 문장입니다.",
+    "$$",
+    "E = mc^2. x = 1.",
+    "$$",
+  ].join("\n");
+  assert.equal(normalizeDeliveryText(structured), structured);
 });
 
 test("canonical replay matches turns sent with the call name or an image marker", () => {
