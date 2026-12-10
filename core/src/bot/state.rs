@@ -75,6 +75,8 @@ struct PlanabrainReplyRecord {
     owner_user_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     images: Vec<ImageSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
 }
 
 #[derive(Clone)]
@@ -325,6 +327,7 @@ impl AppState {
             conversation_scope_id,
             owner_user_id,
             Vec::new(),
+            None,
         )
         .await;
     }
@@ -335,9 +338,47 @@ impl AppState {
         conversation_scope_id: &str,
         owner_user_id: Option<u64>,
         images: Vec<ImageSource>,
+        text: Option<String>,
     ) {
-        self.record_planabrain_reply_with_owner(msg, conversation_scope_id, owner_user_id, images)
-            .await;
+        self.record_planabrain_reply_with_owner(
+            msg,
+            conversation_scope_id,
+            owner_user_id,
+            images,
+            text,
+        )
+        .await;
+    }
+
+    pub(crate) fn planabrain_reply_text(&self, msg: &Message) -> Option<String> {
+        let reply = msg.reply_to_message()?;
+        self.planabrain_replies
+            .read()
+            .ok()?
+            .get(reply.chat.id, reply.id)?
+            .text
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_planabrain_reply(
+        &self,
+        chat_id: i64,
+        message_id: i32,
+        conversation_scope_id: &str,
+        owner_user_id: Option<u64>,
+        text: Option<String>,
+    ) {
+        self.planabrain_replies
+            .write()
+            .unwrap()
+            .insert(PlanabrainReplyRecord {
+                chat_id,
+                message_id,
+                conversation_scope_id: conversation_scope_id.to_string(),
+                owner_user_id,
+                images: Vec::new(),
+                text,
+            });
     }
 
     pub(crate) fn planabrain_reply_images(&self, msg: &Message) -> Vec<ImageSource> {
@@ -390,6 +431,7 @@ impl AppState {
             conversation_scope_id,
             Some(owner_user_id),
             Vec::new(),
+            None,
         )
         .await;
     }
@@ -400,6 +442,7 @@ impl AppState {
         conversation_scope_id: &str,
         owner_user_id: Option<u64>,
         images: Vec<ImageSource>,
+        text: Option<String>,
     ) {
         let _guard = self.write_lock.lock().await;
         let snapshot = {
@@ -413,6 +456,7 @@ impl AppState {
                 conversation_scope_id: conversation_scope_id.to_string(),
                 owner_user_id,
                 images,
+                text,
             });
             tracker.records()
         };
@@ -841,15 +885,19 @@ mod tests {
                 file_id: "photo".to_string(),
                 mime_type: "image/jpeg".to_string(),
             }],
+            text: Some("| A | B |\n| --- | --- |".to_string()),
         };
         let json = serde_json::to_string(&record).expect("serialize");
         let restored: PlanabrainReplyRecord = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(restored.images, record.images);
+        assert_eq!(restored.text, record.text);
         let old: PlanabrainReplyRecord =
             serde_json::from_str(r#"{"chat_id":1,"message_id":2}"#).expect("old record");
         assert!(old.images.is_empty());
+        assert_eq!(old.text, None);
         let plain = serde_json::to_string(&old).expect("serialize");
         assert!(!plain.contains("images"));
+        assert!(!plain.contains("\"text\""));
     }
 
     #[test]
@@ -896,6 +944,7 @@ mod tests {
             conversation_scope_id: "msg_40".to_string(),
             owner_user_id: None,
             images: Vec::new(),
+            text: None,
         });
 
         let record = tracker.get(ChatId(100), MessageId(42)).unwrap();
@@ -937,6 +986,7 @@ mod tests {
                 conversation_scope_id: "chat_-100_user_20".to_string(),
                 owner_user_id: Some(20),
                 images: Vec::new(),
+                text: None,
             });
             tracker.insert(PlanabrainReplyRecord {
                 chat_id: -100,
@@ -944,6 +994,7 @@ mod tests {
                 conversation_scope_id: "reply_50".to_string(),
                 owner_user_id: None,
                 images: Vec::new(),
+                text: None,
             });
             tracker.insert(PlanabrainReplyRecord {
                 chat_id: -100,
@@ -951,6 +1002,7 @@ mod tests {
                 conversation_scope_id: "chat_-100_user_20".to_string(),
                 owner_user_id: None,
                 images: Vec::new(),
+                text: None,
             });
         }
 

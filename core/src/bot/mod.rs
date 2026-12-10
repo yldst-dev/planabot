@@ -76,7 +76,13 @@ fn on_stop_signal() {
 
 pub async fn run<B>(bot: B, state: AppState) -> Result<()>
 where
-    B: Requester + teloxide::net::Download + Clone + Send + Sync + 'static,
+    B: Requester
+        + teloxide::net::Download
+        + telegram::RichMessageSender
+        + Clone
+        + Send
+        + Sync
+        + 'static,
     <B as Requester>::Err: std::error::Error + Send + Sync + 'static,
     B::SendChatAction: Send,
     <B as Requester>::GetUpdates: Send,

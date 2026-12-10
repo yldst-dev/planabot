@@ -136,6 +136,7 @@ where
             };
 
             let Some(target_text) = extract_message_text(reply)
+                .or_else(|| state.planabrain_reply_text(&msg))
                 .map(|text| text.trim().to_string())
                 .filter(|text| !text.is_empty())
             else {

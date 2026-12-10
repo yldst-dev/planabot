@@ -14,7 +14,8 @@ use tokio::time::Duration;
 use super::super::media::{self, ImageSource};
 use super::super::state::{planabrain_default_scope_id, requester_user_id};
 use super::super::telegram::{
-    SendOptions, send_reply_html_with_fallback, send_reply_with_fallback,
+    RichMessageSender, SendOptions, send_reply_html_with_fallback,
+    send_reply_rich_markdown_with_fallback, send_reply_with_fallback,
 };
 use super::super::{AppState, HandlerResult, report_handler_error};
 use super::schedule::*;
@@ -22,6 +23,9 @@ use crate::planabrain;
 use crate::time::kst_now;
 
 pub(super) const RESPONSE_TIMEOUT: Duration = Duration::from_secs(180);
+
+const PLAIN_MESSAGE_CHAR_LIMIT: usize = 4000;
+const RICH_MESSAGE_CHAR_LIMIT: usize = 32_000;
 
 const MEDIA_GROUP_SETTLE: Duration = Duration::from_millis(1500);
 
@@ -35,7 +39,7 @@ pub(super) static ADMIN_NOTICE_LAST_SENT: LazyLock<
 
 pub(crate) async fn handle_plana_message<B>(bot: B, msg: Message, state: AppState) -> HandlerResult
 where
-    B: Requester + teloxide::net::Download + Clone + Send + Sync + 'static,
+    B: Requester + teloxide::net::Download + RichMessageSender + Clone + Send + Sync + 'static,
     <B as Requester>::Err: std::error::Error + Send + Sync + 'static,
     B::SendChatAction: Send,
     B::SetMessageReaction: Send,
@@ -88,7 +92,7 @@ async fn run_plana_turn<B>(
     queued: oneshot::Sender<()>,
 ) -> HandlerResult
 where
-    B: Requester + teloxide::net::Download + Clone + Send + Sync + 'static,
+    B: Requester + teloxide::net::Download + RichMessageSender + Clone + Send + Sync + 'static,
     <B as Requester>::Err: std::error::Error + Send + Sync + 'static,
     B::SendChatAction: Send,
     B::SetMessageReaction: Send,
@@ -361,15 +365,19 @@ where
                     .await;
                 return Ok(());
             }
-            let reply = planabrain::truncate_message(&answer, 4000);
-            let sent = deliver_planabrain_answer(&bot, &msg, reply).await?;
+            let sent = deliver_planabrain_answer(&bot, &msg, answer.clone()).await?;
             let memory_turn_text = with_image_marker(&memory_turn_text, seen_images.len());
+            let reply_text = Some(planabrain::truncate_message(
+                &answer,
+                PLAIN_MESSAGE_CHAR_LIMIT,
+            ));
             state
                 .record_planabrain_reply_with_images(
                     &sent,
                     &conversation_scope_id,
                     requester_user_id,
                     seen_images,
+                    reply_text,
                 )
                 .await;
             drop(planabrain_permit);
@@ -429,21 +437,262 @@ pub(super) async fn deliver_planabrain_answer<B>(
     text: String,
 ) -> anyhow::Result<Message>
 where
-    B: Requester + ?Sized,
+    B: Requester + RichMessageSender + ?Sized,
     B::Err: std::error::Error + Send + Sync + 'static,
 {
-    let html_text = render_answer_html(&text);
+    if should_use_rich_message(&text) {
+        let rich_text = planabrain::truncate_message(&text, RICH_MESSAGE_CHAR_LIMIT);
+        let markdown = prepare_rich_markdown(&rich_text);
+        match send_reply_rich_markdown_with_fallback(bot, msg, &markdown, &SendOptions::default())
+            .await
+        {
+            Ok(sent) => return Ok(sent),
+            Err(err) => {
+                warn!(
+                    "sendRichMessage 실패, 일반 메시지로 대체 전송합니다: {}",
+                    err
+                );
+            }
+        }
+    }
+    let plain_text = planabrain::truncate_message(&text, PLAIN_MESSAGE_CHAR_LIMIT);
+    let html_text = render_answer_html(&plain_text);
     send_reply_html_with_fallback(
         bot,
         msg,
         html_text,
-        text,
+        plain_text,
         SendOptions {
             disable_preview: Some(true),
             ..SendOptions::default()
         },
     )
     .await
+}
+
+pub(super) fn should_use_rich_message(text: &str) -> bool {
+    if text.chars().count() > PLAIN_MESSAGE_CHAR_LIMIT {
+        return true;
+    }
+    let body = match planabrain::source_suffix_start(text) {
+        Some(start) => text[..start].trim_end(),
+        None => text,
+    };
+    let mut prev_has_pipe = false;
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```")
+            || trimmed.starts_with("~~~")
+            || trimmed.starts_with("$$")
+            || is_markdown_heading(trimmed)
+            || is_markdown_blockquote(trimmed)
+            || is_markdown_list_item(trimmed)
+            || is_markdown_hr(trimmed)
+            || (prev_has_pipe && is_gfm_table_separator(trimmed))
+        {
+            return true;
+        }
+        prev_has_pipe = trimmed.contains('|');
+    }
+    has_paired_marker(body, "**")
+        || has_paired_marker(body, "~~")
+        || has_paired_marker(body, "==")
+        || has_paired_marker(body, "||")
+        || has_inline_code(body)
+        || has_markdown_link(body)
+}
+
+pub(super) fn prepare_rich_markdown(text: &str) -> String {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut out = Vec::with_capacity(lines.len());
+    let mut in_fence = false;
+    let mut in_math = false;
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if is_fence_toggle(trimmed) {
+            in_fence = !in_fence;
+            out.push((*line).to_string());
+            continue;
+        }
+        if !in_fence && trimmed == "$$" {
+            in_math = !in_math;
+            out.push((*line).to_string());
+            continue;
+        }
+        if in_fence || in_math {
+            out.push((*line).to_string());
+            continue;
+        }
+        let next_is_plain = lines
+            .get(index + 1)
+            .is_some_and(|next| is_plain_markdown_prose(next.trim()));
+        if is_plain_markdown_prose(trimmed)
+            && next_is_plain
+            && !line.ends_with("  ")
+            && !line.ends_with('\\')
+        {
+            out.push(format!("{line}  "));
+        } else {
+            out.push((*line).to_string());
+        }
+    }
+    out.join("\n")
+}
+
+fn is_fence_toggle(trimmed: &str) -> bool {
+    (trimmed.starts_with("```") && trimmed[3..].find("```").is_none())
+        || (trimmed.starts_with("~~~") && trimmed[3..].find("~~~").is_none())
+}
+
+fn is_plain_markdown_prose(trimmed: &str) -> bool {
+    !trimmed.is_empty()
+        && !trimmed.starts_with("```")
+        && !trimmed.starts_with("~~~")
+        && !trimmed.starts_with("$$")
+        && !is_markdown_heading(trimmed)
+        && !is_markdown_blockquote(trimmed)
+        && !is_markdown_list_item(trimmed)
+        && !is_markdown_hr(trimmed)
+        && !is_gfm_table_row(trimmed)
+        && !trimmed.starts_with("[^")
+}
+
+fn is_markdown_heading(trimmed: &str) -> bool {
+    let hashes = trimmed.bytes().take_while(|byte| *byte == b'#').count();
+    (1..=6).contains(&hashes)
+        && trimmed
+            .as_bytes()
+            .get(hashes)
+            .is_some_and(|byte| *byte == b' ' || *byte == b'\t')
+}
+
+fn is_markdown_blockquote(trimmed: &str) -> bool {
+    trimmed == ">" || trimmed.starts_with("> ")
+}
+
+fn is_markdown_list_item(trimmed: &str) -> bool {
+    if trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ ") {
+        return true;
+    }
+    let digits = trimmed
+        .bytes()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
+    digits > 0
+        && trimmed
+            .get(digits..)
+            .is_some_and(|rest| rest.starts_with(". "))
+}
+
+fn is_markdown_hr(trimmed: &str) -> bool {
+    let mut marker = None;
+    let mut count = 0usize;
+    for ch in trimmed.chars() {
+        if ch == ' ' || ch == '\t' {
+            continue;
+        }
+        if !matches!(ch, '-' | '*' | '_') {
+            return false;
+        }
+        if let Some(expected) = marker {
+            if expected != ch {
+                return false;
+            }
+        } else {
+            marker = Some(ch);
+        }
+        count += 1;
+    }
+    count >= 3
+}
+
+fn is_gfm_table_row(trimmed: &str) -> bool {
+    trimmed.starts_with('|') && trimmed.ends_with('|') && trimmed.len() >= 2
+}
+
+fn is_gfm_table_separator(trimmed: &str) -> bool {
+    if !trimmed.contains('|') {
+        return false;
+    }
+    let inner = trimmed
+        .strip_prefix('|')
+        .unwrap_or(trimmed)
+        .strip_suffix('|')
+        .unwrap_or(trimmed);
+    let cells: Vec<&str> = inner.split('|').map(str::trim).collect();
+    if cells.is_empty() {
+        return false;
+    }
+    cells.iter().all(|cell| {
+        let stripped = cell
+            .strip_prefix(':')
+            .unwrap_or(cell)
+            .strip_suffix(':')
+            .unwrap_or(cell);
+        stripped.len() >= 2 && stripped.bytes().all(|byte| byte == b'-')
+    })
+}
+
+fn has_paired_marker(text: &str, marker: &str) -> bool {
+    for line in text.lines() {
+        let mut remainder = line;
+        while let Some(open) = remainder.find(marker) {
+            let after_open = &remainder[open + marker.len()..];
+            if after_open.is_empty()
+                || after_open.starts_with(char::is_whitespace)
+                || after_open.starts_with(marker)
+            {
+                remainder = after_open;
+                continue;
+            }
+            if let Some(close) = after_open.find(marker) {
+                let inner = &after_open[..close];
+                if !inner.is_empty() && !inner.ends_with(char::is_whitespace) {
+                    return true;
+                }
+            }
+            remainder = after_open;
+        }
+    }
+    false
+}
+
+fn has_inline_code(text: &str) -> bool {
+    for line in text.lines() {
+        let mut remainder = line;
+        while let Some(open) = remainder.find('`') {
+            let after_open = &remainder[open + 1..];
+            if let Some(close) = after_open.find('`') {
+                if !after_open[..close].trim().is_empty() {
+                    return true;
+                }
+                remainder = &after_open[close + 1..];
+            } else {
+                break;
+            }
+        }
+    }
+    false
+}
+
+fn has_markdown_link(text: &str) -> bool {
+    for line in text.lines() {
+        let mut remainder = line;
+        while let Some(open) = remainder.find('[') {
+            let after_open = &remainder[open + 1..];
+            let Some((label, after_label)) = after_open.split_once("](") else {
+                break;
+            };
+            let Some((url, tail)) = after_label.split_once(')') else {
+                break;
+            };
+            if !label.trim().is_empty() && is_supported_source_url(url.trim()) {
+                return true;
+            }
+            remainder = tail;
+        }
+    }
+    false
 }
 
 pub(super) fn render_answer_html(text: &str) -> String {
@@ -793,6 +1042,7 @@ pub(super) fn extract_reply_context(msg: &Message, state: &AppState) -> Option<(
         .text()
         .map(|text| text.to_string())
         .or_else(|| reply.caption().map(|caption| caption.to_string()))
+        .or_else(|| state.planabrain_reply_text(msg))
         .and_then(|text| {
             let trimmed = text.trim();
             if trimmed.is_empty() {
@@ -1000,5 +1250,278 @@ mod tests {
         let rendered = render_answer_html(text);
         assert!(rendered.starts_with("a &amp; b 입니다."));
         assert!(rendered.ends_with("<a href=\"https://a.example/x\">링크1</a>"));
+    }
+
+    #[test]
+    fn detects_markdown_and_long_answers_for_rich_messages() {
+        assert!(!super::should_use_rich_message(
+            "선생님, 여기 있습니다.\n말씀해 주십시오."
+        ));
+        assert!(!super::should_use_rich_message(
+            "오늘 대전은 맑습니다.\n\n출처: [기상청](https://kma.go.kr)"
+        ));
+        assert!(!super::should_use_rich_message(
+            "snake_case_name 과 2 * 3 * 4 계산 결과는 24입니다."
+        ));
+        assert!(super::should_use_rich_message(
+            "비교 결과입니다.\n\n| 항목 | 값 |\n| --- | --- |\n| A | 1 |"
+        ));
+        assert!(super::should_use_rich_message("## 요약\n핵심 내용입니다."));
+        assert!(super::should_use_rich_message(
+            "예시입니다.\n\n```rust\nfn main() {}\n```"
+        ));
+        assert!(super::should_use_rich_message("핵심은 **간결함**입니다."));
+        assert!(super::should_use_rich_message(
+            "설정은 `config.toml`에 있습니다."
+        ));
+        assert!(super::should_use_rich_message("- 첫 번째\n- 두 번째"));
+        assert!(super::should_use_rich_message("1. 첫 번째\n2. 두 번째"));
+        assert!(super::should_use_rich_message("> 인용문입니다."));
+        assert!(super::should_use_rich_message(&"가".repeat(4001)));
+    }
+
+    #[test]
+    fn prepares_rich_markdown_preserving_line_breaks_without_breaking_tables_or_code() {
+        let input = [
+            "선생님, 정리했습니다.",
+            "아래 표를 확인해 주십시오.",
+            "",
+            "| 항목 | 값 |",
+            "| --- | --- |",
+            "| A | 10 |",
+            "| B | 20 |",
+            "",
+            "```python",
+            "x = 1",
+            "y = 2",
+            "```",
+            "",
+            "출처: [예시](https://example.com)",
+        ]
+        .join("\n");
+        let prepared = super::prepare_rich_markdown(&input);
+        let expected = [
+            "선생님, 정리했습니다.  ",
+            "아래 표를 확인해 주십시오.",
+            "",
+            "| 항목 | 값 |",
+            "| --- | --- |",
+            "| A | 10 |",
+            "| B | 20 |",
+            "",
+            "```python",
+            "x = 1",
+            "y = 2",
+            "```",
+            "",
+            "출처: [예시](https://example.com)",
+        ]
+        .join("\n");
+        assert_eq!(prepared, expected);
+    }
+
+    #[tokio::test]
+    async fn deliver_planabrain_answer_sends_rich_markdown_and_parses_rich_message_response() {
+        let calls = Arc::new(Mutex::new(Vec::<(String, serde_json::Value)>::new()));
+        let seen = calls.clone();
+        let api = axum::Router::new().fallback(move |uri: axum::http::Uri, body: String| {
+            let seen = seen.clone();
+            async move {
+                let method = uri
+                    .path()
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                let payload: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+                seen.lock().unwrap().push((method, payload));
+                axum::Json(serde_json::json!({
+                    "ok": true,
+                    "result": {
+                        "message_id": 77,
+                        "date": 1781262000,
+                        "chat": {"id": -100, "title": "g", "type": "supergroup"},
+                        "rich_message": {"blocks": []}
+                    }
+                }))
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, api).await });
+        let bot = teloxide::Bot::new("1:test").set_api_url(url.parse().unwrap());
+        let msg: teloxide::types::Message = serde_json::from_value(serde_json::json!({
+            "message_id": 9, "date": 0, "text": "프라나야 비교해줘", "message_thread_id": 3,
+            "is_topic_message": true,
+            "chat": {"id": -100, "title": "g", "type": "supergroup", "is_forum": true},
+            "from": {"id": 42, "is_bot": false, "first_name": "A"}
+        }))
+        .unwrap();
+        let answer = "선생님, 비교했습니다.\n핵심만 담았습니다.\n\n| 항목 | 값 |\n| --- | --- |\n| A | 1 |\n\n출처: [문서](https://example.com)".to_string();
+        let sent = super::deliver_planabrain_answer(&bot, &msg, answer)
+            .await
+            .unwrap();
+        assert_eq!(sent.id.0, 77);
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "sendRichMessage");
+        assert_eq!(calls[0].1["chat_id"], -100);
+        assert_eq!(calls[0].1["message_thread_id"], 3);
+        assert_eq!(calls[0].1["reply_parameters"]["message_id"], 9);
+        let markdown = calls[0].1["rich_message"]["markdown"].as_str().unwrap();
+        assert!(markdown.contains("선생님, 비교했습니다.  \n핵심만 담았습니다."));
+        assert!(markdown.contains("| 항목 | 값 |\n| --- | --- |\n| A | 1 |"));
+        assert!(markdown.contains("출처: [문서](https://example.com)"));
+    }
+
+    #[tokio::test]
+    async fn deliver_planabrain_answer_falls_back_to_html_when_rich_message_fails() {
+        let calls = Arc::new(Mutex::new(Vec::<(String, serde_json::Value)>::new()));
+        let seen = calls.clone();
+        let api = axum::Router::new().fallback(move |uri: axum::http::Uri, body: String| {
+            let seen = seen.clone();
+            async move {
+                let method = uri
+                    .path()
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                let payload: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+                seen.lock().unwrap().push((method.clone(), payload));
+                if method == "sendRichMessage" {
+                    return axum::Json(serde_json::json!({
+                        "ok": false,
+                        "error_code": 400,
+                        "description": "Bad Request: invalid rich markdown"
+                    }));
+                }
+                axum::Json(serde_json::json!({
+                    "ok": true,
+                    "result": {
+                        "message_id": 88,
+                        "date": 0,
+                        "text": "fallback",
+                        "chat": {"id": -100, "title": "g", "type": "supergroup"}
+                    }
+                }))
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, api).await });
+        let bot = teloxide::Bot::new("1:test").set_api_url(url.parse().unwrap());
+        let msg: teloxide::types::Message = serde_json::from_value(serde_json::json!({
+            "message_id": 9, "date": 0, "text": "프라나야 표 만들어줘",
+            "chat": {"id": -100, "title": "g", "type": "supergroup"},
+            "from": {"id": 42, "is_bot": false, "first_name": "A"}
+        }))
+        .unwrap();
+        let sent = super::deliver_planabrain_answer(
+            &bot,
+            &msg,
+            "| 항목 | 값 |\n| --- | --- |\n| A | 1 |".to_string(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(sent.id.0, 88);
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].0, "sendRichMessage");
+        assert!(calls[1].0.eq_ignore_ascii_case("sendMessage"));
+        assert_eq!(calls[1].1["parse_mode"], "HTML");
+    }
+
+    #[tokio::test]
+    async fn deliver_planabrain_answer_uses_send_message_for_plain_replies_with_sources() {
+        let methods = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = methods.clone();
+        let api = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+            let seen = seen.clone();
+            async move {
+                seen.lock().unwrap().push(
+                    uri.path()
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or_default()
+                        .to_string(),
+                );
+                axum::Json(serde_json::json!({
+                    "ok": true,
+                    "result": {
+                        "message_id": 89,
+                        "date": 0,
+                        "text": "ok",
+                        "chat": {"id": -100, "title": "g", "type": "supergroup"}
+                    }
+                }))
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, api).await });
+        let bot = teloxide::Bot::new("1:test").set_api_url(url.parse().unwrap());
+        let msg: teloxide::types::Message = serde_json::from_value(serde_json::json!({
+            "message_id": 9, "date": 0, "text": "프라나야 날씨 어때",
+            "chat": {"id": -100, "title": "g", "type": "supergroup"},
+            "from": {"id": 42, "is_bot": false, "first_name": "A"}
+        }))
+        .unwrap();
+        super::deliver_planabrain_answer(
+            &bot,
+            &msg,
+            "오늘 대전은 맑습니다.\n\n출처: [기상청](https://kma.go.kr)".to_string(),
+        )
+        .await
+        .unwrap();
+        let methods = methods.lock().unwrap();
+        assert_eq!(methods.len(), 1);
+        assert!(methods[0].eq_ignore_ascii_case("sendMessage"));
+    }
+
+    #[test]
+    fn extract_reply_context_recovers_cached_text_for_rich_messages() {
+        let state = crate::bot::AppState::new(
+            "bot".into(),
+            teloxide::types::UserId(1),
+            crate::hitomi::GalleryClient::new(),
+            None,
+            None,
+        );
+        let rich_bot_msg: teloxide::types::Message = serde_json::from_value(serde_json::json!({
+            "message_id": 77,
+            "date": 1781262000,
+            "chat": {"id": -100, "title": "g", "type": "supergroup"},
+            "from": {"id": 1, "is_bot": true, "first_name": "Prana"},
+            "rich_message": {"blocks": []}
+        }))
+        .unwrap();
+        assert!(rich_bot_msg.text().is_none());
+        let sent_table = "| 항목 | 값 |\n| --- | --- |\n| A | 10 |".to_string();
+        state.seed_planabrain_reply(
+            -100,
+            77,
+            "chat_-100_user_42",
+            Some(42),
+            Some(sent_table.clone()),
+        );
+        let followup: teloxide::types::Message = serde_json::from_value(serde_json::json!({
+            "message_id": 78,
+            "date": 1781262010,
+            "text": "프라나야 B 항목도 추가해줘",
+            "chat": {"id": -100, "title": "g", "type": "supergroup"},
+            "from": {"id": 42, "is_bot": false, "first_name": "A"},
+            "reply_to_message": {
+                "message_id": 77,
+                "date": 1781262000,
+                "chat": {"id": -100, "title": "g", "type": "supergroup"},
+                "from": {"id": 1, "is_bot": true, "first_name": "Prana"},
+                "rich_message": {"blocks": []}
+            }
+        }))
+        .unwrap();
+        let (label, context) = super::extract_reply_context(&followup, &state).unwrap();
+        assert!(label.contains("직전 프라나 응답"));
+        assert_eq!(context, sent_table);
     }
 }
