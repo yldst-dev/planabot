@@ -540,8 +540,8 @@ pub(super) fn prepare_rich_markdown(text: &str) -> String {
 }
 
 fn is_fence_toggle(trimmed: &str) -> bool {
-    (trimmed.starts_with("```") && trimmed[3..].find("```").is_none())
-        || (trimmed.starts_with("~~~") && trimmed[3..].find("~~~").is_none())
+    (trimmed.starts_with("```") && !trimmed[3..].contains("```"))
+        || (trimmed.starts_with("~~~") && !trimmed[3..].contains("~~~"))
 }
 
 fn is_plain_markdown_prose(trimmed: &str) -> bool {
