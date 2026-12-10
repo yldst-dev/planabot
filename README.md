@@ -248,6 +248,9 @@ OPENROUTER_API_KEY=YOUR_OPENROUTER_API_KEY_HERE
 - `PLANABRAIN_ALLOWED_CHAT_IDS` (그룹은 이 목록에 있는 채팅에서만 응답. 개인 채팅 ID를 넣으면 `PLANABRAIN_ALLOWED_USER_IDS`와 관계없이 허용)
 - `PLANABRAIN_ALLOWED_USER_IDS` (개인 채팅 허용 사용자. 비우면 모든 개인 채팅 허용)
 
+- 프라나 응답에 GFM 표(`| 열 |`), 제목, 목록, 코드 블록, 굵게 같은 마크다운이 포함되거나 4,000자를 넘으면 Telegram Bot API `sendRichMessage`(`rich_message.markdown`, 최대 32,000자)로 전송하고, 실패하면 기존 `sendMessage`(HTML·평문)로 자동 대체합니다.
+- 일반 대화와 짧은 평문 답변은 기존 `sendMessage`를 유지합니다.
+
 ### 웹 검색과 판단 모델
 
 - `PLANABRAIN_OLLAMA_ENABLE_WEB_SEARCH`, `OLLAMA_API_KEY`, `OLLAMA_API_KEYS`, `PLANABRAIN_OLLAMA_SEARCH_HOST`, `PLANABRAIN_OLLAMA_WEB_SEARCH_MAX_RESULTS`, `PLANABRAIN_ANTHROPIC_WEB_SEARCH`, `PLANABRAIN_OPENROUTER_WEB_SEARCH`
